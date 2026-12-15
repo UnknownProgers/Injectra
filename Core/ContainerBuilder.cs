@@ -175,20 +175,8 @@ public sealed class ContainerBuilder
 			container.PrepareBindings();
 
 		foreach (var registration in registrations)
-		{
-			if (registration.Instance is not { } instance)
-				continue;
-
-			if (registration.OwnsInstance)
-			{
-				_parent?.EnsureInstanceCanBeOwned(instance);
-				container.RegisterOwnedInstance(instance);
-			}
-			else
-			{
-				container.RegisterExternalInstance(instance);
-			}
-		}
+			if (registration.Instance is { } instance)
+				container.RegisterInstance(instance, registration.OwnsInstance);
 
 		_parent?.AttachChild(container);
 		Complete();

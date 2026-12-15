@@ -72,7 +72,7 @@ public sealed partial class Container
 			{
 				owner = null;
 				for (var ancestor = context; ancestor is not null; ancestor = ancestor._parent)
-					if (ancestor._ownedInstances?.Contains(instance) == true)
+					if (ancestor._instances.Owns(instance))
 					{
 						owner = ancestor;
 						break;

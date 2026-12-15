@@ -97,6 +97,28 @@ public sealed class InstanceOwnershipTests
 	}
 
 	[Fact]
+	public void GrandchildFactoryBorrowsRootInstanceAcrossAnEmptyParent()
+	{
+		var resource = new Resource();
+		var builder = new ContainerBuilder();
+		builder.RegisterInstance(resource).OwnedByContainer();
+		using var root = builder.Build();
+		using var child = root.CreateChild();
+		Assert.Throws<RegistrationException>(() => child.CreateChild(b => b.RegisterInstance(resource).OwnedByContainer()));
+
+		using var grandchild = child.CreateChild(b => b.Register<IDisposable>(r => r.Resolve<Resource>(), Lifetime.Singleton));
+		Assert.Same(resource, grandchild.Resolve<IDisposable>());
+		var snapshot = root.GetDiagnostics();
+		var registration = Assert.Single(snapshot.Children[0].Children[0].Registrations);
+		Assert.Equal(snapshot.Id, registration.OwnerContainerId);
+
+		child.Dispose();
+		Assert.Equal(0, resource.DisposeCalls);
+		root.Dispose();
+		Assert.Equal(1, resource.DisposeCalls);
+	}
+
+	[Fact]
 	public void OwnedInstanceDisposalErrorsDoNotStopOtherCleanup()
 	{
 		var first = new Resource();

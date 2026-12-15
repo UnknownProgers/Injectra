@@ -11,9 +11,7 @@ public sealed partial class Container : IResolver, IDisposable
 	private readonly Dictionary<RuntimeTypeHandle, Binding[]> _bindings;
 	private List<Container>? _children;
 	private List<Binding>? _path;
-	private HashSet<object>? _externalInstances;
-	private HashSet<object>? _ownedInstances;
-	private List<IDisposable>? _disposables;
+	private InstanceTracker _instances;
 	private List<Binding>? _preparing;
 	private Binding[]? _resolverBindings;
 	private Binding[] ResolverBindings => _resolverBindings ??=
@@ -414,7 +412,7 @@ public sealed partial class Container : IResolver, IDisposable
 			instance = binding.Activation.Create(this);
 			if (binding.Lifetime == Lifetime.Singleton)
 			{
-				TrackOwned(instance);
+				_instances.TrackSingleton(instance, _parent);
 				binding.Instance = instance;
 			}
 			return instance;
@@ -425,40 +423,7 @@ public sealed partial class Container : IResolver, IDisposable
 		}
 	}
 
-	internal void RegisterExternalInstance(object instance)
-	{
-		if (_ownedInstances?.Contains(instance) != true)
-			(_externalInstances ??= new HashSet<object>(ReferenceEqualityComparer.Instance)).Add(instance);
-	}
-
-	private bool Manages(object instance) =>
-		_externalInstances?.Contains(instance) == true || _ownedInstances?.Contains(instance) == true;
-
-	internal void EnsureInstanceCanBeOwned(object instance)
-	{
-		for (var container = this; container is not null; container = container._parent)
-			if (container.Manages(instance))
-				throw new RegistrationException("An instance already managed by an ancestor cannot transfer ownership to a child.");
-	}
-
-	internal void RegisterOwnedInstance(object instance)
-	{
-		_externalInstances?.Remove(instance);
-		TrackOwned(instance);
-	}
-
-	private void TrackOwned(object instance)
-	{
-		// Never claim an instance already managed by an ancestor or registered as external here.
-		for (var container = this; container is not null; container = container._parent)
-			if (container.Manages(instance))
-				return;
-
-		_ownedInstances ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
-		_ownedInstances.Add(instance);
-		if (instance is IDisposable disposable)
-			(_disposables ??= []).Add(disposable);
-	}
+	internal void RegisterInstance(object instance, bool owned) => _instances.Register(instance, owned, _parent);
 
 	internal void AttachChild(Container child)
 	{
@@ -498,10 +463,7 @@ public sealed partial class Container : IResolver, IDisposable
 		var children = _children;
 		_children = null;
 		DisposeInReverse(children, ref errors);
-		DisposeInReverse(_disposables, ref errors);
-		_disposables = null;
-		_ownedInstances = null;
-		_externalInstances = null;
+		_instances.DisposeOwned(ref errors);
 		_bindings.Clear();
 		_inheritedBindings?.Clear();
 		_lookupCache?.Clear();
