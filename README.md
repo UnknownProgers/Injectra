@@ -274,11 +274,17 @@ are outside these checks. Runtime validation still applies.
 | INJ002 | Multiple public constructors | Expose one public constructor or select one in a factory. |
 | INJ003 | Interface or abstract implementation | Register a concrete class and expose the contract with `.As<T>()`, or supply a factory. |
 
-Projects with `TreatWarningsAsErrors` can fail to build on these warnings. Configure individual rules in `.editorconfig`.
+**INJ004** is informational. It explains why Injectra falls back to reflection for a known local implementation.
+For example, the generator skips an implicit constructor on a partial class because another generator may replace it.
+The analyzer skips this check for open generic registrations, unresolved type parameters and types from other assemblies.
+Runtime validation still determines whether the service can be constructed.
+
+Projects with `TreatWarningsAsErrors` can fail to build on INJ001–INJ003. Configure individual rules in `.editorconfig`.
 
 ```ini
 [*.cs]
 dotnet_diagnostic.INJ002.severity = suggestion
+dotnet_diagnostic.INJ004.severity = none
 ```
 
 ## Lifecycle integration

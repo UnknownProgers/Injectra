@@ -23,8 +23,12 @@ public sealed class RegistrationAnalyzer : DiagnosticAnalyzer
 		"INJ003", "Implementation must be concrete", "'{0}' cannot be constructed. Register a concrete implementation or provide a factory.",
 		Category, DiagnosticSeverity.Warning, isEnabledByDefault: true);
 
+	private static readonly DiagnosticDescriptor ReflectionFallback = new(
+		"INJ004", "Constructor uses reflection", "Injectra falls back to reflection for '{0}' because {1}",
+		Category, DiagnosticSeverity.Info, isEnabledByDefault: true);
+
 	public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-		[MissingConstructor, MultipleConstructors, AbstractImplementation];
+		[MissingConstructor, MultipleConstructors, AbstractImplementation, ReflectionFallback];
 
 	public override void Initialize(AnalysisContext context)
 	{
@@ -66,18 +70,54 @@ public sealed class RegistrationAnalyzer : DiagnosticAnalyzer
 		if (implementation is not INamedTypeSymbol type || type.TypeKind is not (TypeKind.Class or TypeKind.Interface))
 			return;
 
-		if (type.IsUnboundGenericType)
+		var open = type.IsUnboundGenericType;
+		if (open)
 			type = type.OriginalDefinition;
 
-		var rule = type.IsAbstract || type.TypeKind == TypeKind.Interface
-			? AbstractImplementation
-			: type.InstanceConstructors.Count(ctor => ctor.DeclaredAccessibility == Accessibility.Public) switch
+		if (type.IsAbstract || type.TypeKind == TypeKind.Interface)
+		{
+			context.ReportDiagnostic(Diagnostic.Create(AbstractImplementation, location, type));
+			return;
+		}
+
+		IMethodSymbol? constructor = null;
+		foreach (var candidate in type.InstanceConstructors)
+		{
+			if (candidate.DeclaredAccessibility != Accessibility.Public)
+				continue;
+
+			if (constructor is not null)
 			{
-				0 => MissingConstructor,
-				1 => null,
-				_ => MultipleConstructors
-			};
-		if (rule is not null)
-			context.ReportDiagnostic(Diagnostic.Create(rule, location, type.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat)));
+				context.ReportDiagnostic(Diagnostic.Create(MultipleConstructors, location, type));
+				return;
+			}
+			constructor = candidate;
+		}
+
+		if (constructor is null)
+		{
+			context.ReportDiagnostic(Diagnostic.Create(MissingConstructor, location, type));
+			return;
+		}
+
+		// Closed uses may be generated elsewhere for open registrations or referenced assemblies.
+		if (open || !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, context.Compilation.Assembly) ||
+		    ContainsTypeParameter(type))
+			return;
+
+		var reason = ConstructorGenerator.CanName(type, context.Compilation)
+			? ConstructorGenerator.GetFallbackReason(type, constructor, context.Compilation)
+			: "the implementation type is inaccessible to generated code";
+		if (reason is not null)
+			context.ReportDiagnostic(Diagnostic.Create(ReflectionFallback, location, type, reason));
 	}
+
+	private static bool ContainsTypeParameter(ITypeSymbol type) => type switch
+	{
+		ITypeParameterSymbol => true,
+		IArrayTypeSymbol array => ContainsTypeParameter(array.ElementType),
+		INamedTypeSymbol named => named.TypeArguments.Any(ContainsTypeParameter) ||
+			named.ContainingType is not null && ContainsTypeParameter(named.ContainingType),
+		_ => false
+	};
 }

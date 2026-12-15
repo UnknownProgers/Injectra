@@ -26,6 +26,60 @@ public sealed class RegistrationAnalyzerTests
 	}
 
 	[Fact]
+	public async Task SkipsOpenGenericAndExternalRegistrationsWithUnknownActivation()
+	{
+		var diagnostics = await Analyze("class Service<T>;", """
+			builder.Register(typeof(Service<>), Lifetime.Transient);
+			builder.Register<Service<T[]>>(Lifetime.Transient);
+			builder.Register<object>(Lifetime.Transient);
+			""");
+		Assert.Empty(diagnostics);
+	}
+
+	[Theory]
+	[InlineData("partial class Service;", "implicit")]
+	[InlineData("class Service { public required string Name { get; init; } }", "required")]
+	[InlineData("class Service { public Service(ref int value) {} }", "parameter")]
+	[InlineData("class Service { [System.Obsolete(\"old\", true)] public Service() {} }", "obsolete")]
+	[InlineData("file class Service;", "inaccessible")]
+	public async Task ReflectionInfoExplainsWhyGenerationWasSkipped(string declaration, string reason)
+	{
+		var result = ConstructorGeneratorTests.Generate(
+			$$"""
+			using Injectra;
+			{{declaration}}
+			static class Entry
+			{
+				public static void Register(ContainerBuilder builder) => builder.Register<Service>(Lifetime.Singleton);
+			}
+			""");
+		Assert.Empty(result.Source);
+		var diagnostics = await result.Compilation.WithAnalyzers([new RegistrationAnalyzer()]).GetAnalyzerDiagnosticsAsync();
+		var diagnostic = Assert.Single(diagnostics);
+		Assert.Equal("INJ004", diagnostic.Id);
+		Assert.Equal(DiagnosticSeverity.Info, diagnostic.Severity);
+		Assert.Contains(reason, diagnostic.GetMessage());
+		Assert.Equal("Service", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+	}
+
+	[Fact]
+	public async Task ExplicitPartialConstructorUsesGeneratedCodeWithoutReflectionInfo()
+	{
+		var result = ConstructorGeneratorTests.Generate(
+			"""
+			using Injectra;
+			partial class Service { public Service() {} }
+			static class Entry
+			{
+				public static void Register(ContainerBuilder builder) => builder.Register(typeof(Service), Lifetime.Singleton);
+			}
+			""");
+		Assert.Contains("new global::Service()", result.Source);
+		var diagnostics = await result.Compilation.WithAnalyzers([new RegistrationAnalyzer()]).GetAnalyzerDiagnosticsAsync();
+		Assert.Empty(diagnostics);
+	}
+
+	[Fact]
 	public async Task SkipsFactoriesInstancesAndUnknownImplementations()
 	{
 		var diagnostics = await Analyze(

@@ -52,24 +52,32 @@ public sealed class ConstructorGenerator : IIncrementalGenerator
 			return null;
 
 		var constructor = constructors[0];
+		if (GetFallbackReason(type, constructor, compilation) is not null)
+			return null;
+
+		return new ConstructorDescription(Name(type), constructor.Parameters.Select(parameter => Name(parameter.Type)).ToImmutableArray());
+	}
+
+	internal static string? GetFallbackReason(INamedTypeSymbol type, IMethodSymbol constructor, Compilation compilation)
+	{
 		// Another generator may supply a constructor for a partial type later in this compilation.
 		// Leave activation to the runtime instead of assuming its implicit constructor survives.
 		if (constructor.IsImplicitlyDeclared && type.DeclaringSyntaxReferences.Any(reference =>
 			    reference.GetSyntax() is TypeDeclarationSyntax declaration && declaration.Modifiers.Any(SyntaxKind.PartialKeyword)))
-			return null;
+			return "another generator may replace the implicit partial constructor";
 
 		if (constructor.Parameters.Any(parameter => parameter.RefKind != RefKind.None || !CanName(parameter.Type, compilation)))
-			return null;
+			return "a constructor parameter cannot be passed directly";
 
 		// A reflection fallback preserves existing behavior for constructors requiring object initializers or forbidden direct calls.
 		var setsRequiredMembers = compilation.GetTypeByMetadataName(KnownNames.SetsRequiredMembersAttribute);
 		if (HasRequiredMembers(type) && !HasAttribute(constructor, setsRequiredMembers))
-			return null;
+			return "the constructor does not declare that it sets required members";
 		var obsolete = compilation.GetTypeByMetadataName(KnownNames.ObsoleteAttribute);
 		if (IsObsoleteError(type, obsolete) || IsObsoleteError(constructor, obsolete))
-			return null;
+			return "direct construction is marked obsolete with an error";
 
-		return new ConstructorDescription(Name(type), constructor.Parameters.Select(parameter => Name(parameter.Type)).ToImmutableArray());
+		return null;
 	}
 
 	private static string Render(ConstructorDescription constructor)
