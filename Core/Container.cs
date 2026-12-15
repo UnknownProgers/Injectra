@@ -9,13 +9,15 @@ public sealed partial class Container : IResolver, IDisposable
 	private Container? _parent;
 	// Local registrations only; ancestors keep their own tables.
 	private readonly Dictionary<RuntimeTypeHandle, Binding[]> _bindings;
-	private readonly List<Container> _children = [];
-	private readonly List<Binding> _path = [];
-	private readonly HashSet<object> _externalInstances = new(ReferenceEqualityComparer.Instance);
-	private readonly HashSet<object> _ownedInstances = new(ReferenceEqualityComparer.Instance);
-	private readonly List<IDisposable> _disposables = [];
-	private readonly List<Binding> _preparing = [];
-	private readonly Binding[] _resolverBindings;
+	private List<Container>? _children;
+	private List<Binding>? _path;
+	private HashSet<object>? _externalInstances;
+	private HashSet<object>? _ownedInstances;
+	private List<IDisposable>? _disposables;
+	private List<Binding>? _preparing;
+	private Binding[]? _resolverBindings;
+	private Binding[] ResolverBindings => _resolverBindings ??=
+		[new Binding(typeof(IResolver), Lifetime.Singleton, this) { Owner = this, Prepared = true }];
 	// Canonical inherited binding -> child plan. Aliases share a single plan.
 	private Dictionary<Binding, Binding>? _inheritedBindings;
 	// Inherited and closed generic contracts requested by this container.
@@ -27,7 +29,7 @@ public sealed partial class Container : IResolver, IDisposable
 	internal bool IsRoot => _parent is null;
 	internal bool IsDisposed => _disposed;
 	internal bool IsPrepared { get; private set; }
-	internal IReadOnlyList<Container> Children => _children;
+	internal IReadOnlyList<Container> Children => _children is null ? Array.Empty<Container>() : _children;
 	internal Action<Container>? ChildBuilt { get; set; }
 	internal Action? Closing { get; set; }
 
@@ -39,7 +41,6 @@ public sealed partial class Container : IResolver, IDisposable
 		Name = name;
 		_bindings = bindings;
 		_parent = parent;
-		_resolverBindings = [new Binding(typeof(IResolver), Lifetime.Singleton, this) { Owner = this, Prepared = true }];
 	}
 
 	/// <summary>Builds a child container with optional local registrations and inherited parent contracts.</summary>
@@ -106,7 +107,7 @@ public sealed partial class Container : IResolver, IDisposable
 	{
 		ThrowIfDisposed();
 		IsPrepared = true;
-		if (ChildBuilt is null)
+		if (ChildBuilt is null || _children is null)
 			return;
 		for (var i = 0; i < _children.Count; i++)
 			ChildBuilt(_children[i]);
@@ -262,7 +263,7 @@ public sealed partial class Container : IResolver, IDisposable
 			return existing;
 
 		// Expanding dependencies such as A<T> -> A<List<T>> never repeat a closed type.
-		if (_preparing.Count >= 128)
+		if (_preparing?.Count >= 128)
 			throw new RegistrationException("Generic dependency expansion exceeds the maximum preparation depth of 128.");
 
 		var closed = new Binding(implementation, definition.Lifetime)
@@ -300,7 +301,7 @@ public sealed partial class Container : IResolver, IDisposable
 	{
 		var handle = type.TypeHandle;
 		if (handle.Equals(typeof(IResolver).TypeHandle))
-			return _resolverBindings;
+			return ResolverBindings;
 
 		if (_bindings.TryGetValue(handle, out var local))
 			return local;
@@ -360,7 +361,7 @@ public sealed partial class Container : IResolver, IDisposable
 		if (binding.Prepared || !ReferenceEquals(binding.Owner, this) || binding.ImplementationType.IsGenericTypeDefinition)
 			return;
 
-		if (_preparing.Contains(binding))
+		if (_preparing?.Contains(binding) == true)
 			throw new RegistrationException($"Circular dependency: {PreparationPath(binding.ImplementationType)}.");
 
 		if (binding.Instance is not null)
@@ -369,7 +370,7 @@ public sealed partial class Container : IResolver, IDisposable
 			return;
 		}
 
-		_preparing.Add(binding);
+		(_preparing ??= []).Add(binding);
 		try
 		{
 			var types = binding.Activation.DependencyTypes;
@@ -404,10 +405,10 @@ public sealed partial class Container : IResolver, IDisposable
 		if (binding.Instance is { } instance)
 			return instance;
 
-		if (_path.Contains(binding))
+		if (_path?.Contains(binding) == true)
 			throw new ResolutionException($"Circular dependency: {FormatPath(binding.ImplementationType)}.");
 
-		_path.Add(binding);
+		(_path ??= []).Add(binding);
 		try
 		{
 			instance = binding.Activation.Create(this);
@@ -426,20 +427,23 @@ public sealed partial class Container : IResolver, IDisposable
 
 	internal void RegisterExternalInstance(object instance)
 	{
-		if (!_ownedInstances.Contains(instance))
-			_externalInstances.Add(instance);
+		if (_ownedInstances?.Contains(instance) != true)
+			(_externalInstances ??= new HashSet<object>(ReferenceEqualityComparer.Instance)).Add(instance);
 	}
+
+	private bool Manages(object instance) =>
+		_externalInstances?.Contains(instance) == true || _ownedInstances?.Contains(instance) == true;
 
 	internal void EnsureInstanceCanBeOwned(object instance)
 	{
 		for (var container = this; container is not null; container = container._parent)
-			if (container._externalInstances.Contains(instance) || container._ownedInstances.Contains(instance))
+			if (container.Manages(instance))
 				throw new RegistrationException("An instance already managed by an ancestor cannot transfer ownership to a child.");
 	}
 
 	internal void RegisterOwnedInstance(object instance)
 	{
-		_externalInstances.Remove(instance);
+		_externalInstances?.Remove(instance);
 		TrackOwned(instance);
 	}
 
@@ -447,18 +451,19 @@ public sealed partial class Container : IResolver, IDisposable
 	{
 		// Never claim an instance already managed by an ancestor or registered as external here.
 		for (var container = this; container is not null; container = container._parent)
-			if (container._externalInstances.Contains(instance) || container._ownedInstances.Contains(instance))
+			if (container.Manages(instance))
 				return;
 
+		_ownedInstances ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
 		_ownedInstances.Add(instance);
 		if (instance is IDisposable disposable)
-			_disposables.Add(disposable);
+			(_disposables ??= []).Add(disposable);
 	}
 
 	internal void AttachChild(Container child)
 	{
 		ThrowIfDisposed();
-		_children.Add(child);
+		(_children ??= []).Add(child);
 	}
 
 	internal void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
@@ -467,8 +472,9 @@ public sealed partial class Container : IResolver, IDisposable
 	{
 		Closing?.Invoke();
 		Closing = null;
-		foreach (var child in _children)
-			child.NotifyClosing();
+		if (_children is not null)
+			foreach (var child in _children)
+				child.NotifyClosing();
 	}
 
 	/// <summary>Disposes children, then owned instances in reverse acquisition order, and releases container references.</summary>
@@ -488,41 +494,19 @@ public sealed partial class Container : IResolver, IDisposable
 		_disposed = true;
 		NotifyClosing();
 		List<Exception>? errors = null;
-		var children = _children.ToArray();
-		_children.Clear();
-
-		for (var i = children.Length - 1; i >= 0; i--)
-		{
-			try
-			{
-				children[i].Dispose();
-			}
-			catch (Exception exception)
-			{
-				(errors ??= []).Add(exception);
-			}
-		}
-
-		for (var i = _disposables.Count - 1; i >= 0; i--)
-		{
-			try
-			{
-				_disposables[i].Dispose();
-			}
-			catch (Exception exception)
-			{
-				(errors ??= []).Add(exception);
-			}
-		}
-
-		_disposables.Clear();
-		_ownedInstances.Clear();
-		_externalInstances.Clear();
+		// Detach the list so a closing child cannot remove entries during iteration.
+		var children = _children;
+		_children = null;
+		DisposeInReverse(children, ref errors);
+		DisposeInReverse(_disposables, ref errors);
+		_disposables = null;
+		_ownedInstances = null;
+		_externalInstances = null;
 		_bindings.Clear();
 		_inheritedBindings?.Clear();
 		_lookupCache?.Clear();
 		_closedGenerics?.Clear();
-		_parent?._children.Remove(this);
+		_parent?._children?.Remove(this);
 		_parent = null;
 		ChildBuilt = null;
 		Closing = null;
@@ -531,20 +515,42 @@ public sealed partial class Container : IResolver, IDisposable
 			throw new AggregateException(errors);
 	}
 
+	private static void DisposeInReverse<T>(List<T>? items, ref List<Exception>? errors) where T : IDisposable
+	{
+		if (items is null)
+			return;
+
+		for (var i = items.Count - 1; i >= 0; i--)
+		{
+			try
+			{
+				items[i].Dispose();
+			}
+			catch (Exception exception)
+			{
+				(errors ??= []).Add(exception);
+			}
+		}
+	}
+
 	private void EnsureNotResolving()
 	{
-		if (_path.Count != 0 || _activeOperations != 0)
+		if (_path is { Count: > 0 } || _activeOperations != 0)
 			throw new InvalidOperationException("A container cannot be disposed while it is creating a service or running a callback.");
 
-		foreach (var child in _children)
-			child.EnsureNotResolving();
+		if (_children is not null)
+			foreach (var child in _children)
+				child.EnsureNotResolving();
 	}
 
 	private string PreparationPath(Type type) => string.Join(" -> ",
-		_preparing.Select(binding => binding.ImplementationType.Name).Append(type.Name));
+		_preparing!.Select(binding => binding.ImplementationType.Name).Append(type.Name));
 
 	internal string FormatPath(Type? requested = null)
 	{
+		if (_path is null)
+			return requested?.Name ?? string.Empty;
+
 		var names = _path.Select(binding => binding.ImplementationType.Name);
 		return string.Join(" -> ", requested is null ? names : names.Append(requested.Name));
 	}

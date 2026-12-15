@@ -7,7 +7,7 @@ namespace Injectra;
 /// <remarks>This builder is not thread-safe. Only root builders can retry after validation fails.</remarks>
 public sealed class ContainerBuilder
 {
-	private readonly List<RegistrationBuilder> _registrations = [];
+	private List<RegistrationBuilder>? _registrations;
 	private bool _built;
 	private readonly Container? _parent;
 
@@ -120,7 +120,7 @@ public sealed class ContainerBuilder
 	{
 		EnsureMutable();
 		_parent?.ThrowIfDisposed();
-		var registrations = _registrations.Select(draft => draft.Snapshot()).ToArray();
+		var registrations = _registrations?.Select(draft => draft.Snapshot()).ToArray() ?? [];
 		var bindings = new Dictionary<RuntimeTypeHandle, Binding[]>();
 		var container = new Container(bindings, _parent, _name);
 		List<Binding>? eager = null;
@@ -171,7 +171,9 @@ public sealed class ContainerBuilder
 			foreach (var (handle, group) in multiple)
 				bindings[handle] = group.ToArray();
 
-		container.PrepareBindings();
+		if (registrations.Length > 0)
+			container.PrepareBindings();
+
 		foreach (var registration in registrations)
 		{
 			if (registration.Instance is not { } instance)
@@ -226,10 +228,13 @@ public sealed class ContainerBuilder
 	private void Complete()
 	{
 		_built = true;
+		if (_registrations is null)
+			return;
+
 		foreach (var draft in _registrations)
 			draft.Complete();
 
-		_registrations.Clear();
+		_registrations = null;
 	}
 
 	private RegistrationBuilder Add(Type implementationType, Lifetime lifetime, Func<IResolver, object>? factory = null, object? instance = null)
@@ -240,7 +245,9 @@ public sealed class ContainerBuilder
 			throw new ArgumentOutOfRangeException(nameof(lifetime));
 
 		var registration = new RegistrationBuilder(implementationType, lifetime, factory, instance);
+		_registrations ??= [];
 		_registrations.Add(registration);
+
 		return registration;
 	}
 

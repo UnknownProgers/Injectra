@@ -34,6 +34,9 @@ public sealed partial class Container
 		private void AssignIds(Container container)
 		{
 			_ids.Add(container, _ids.Count + 1);
+			if (container._children is null)
+				return;
+
 			foreach (var child in container._children)
 				AssignIds(child);
 		}
@@ -56,7 +59,7 @@ public sealed partial class Container
 			var sorted = registrations.OrderByDescending(entry => entry.IsCreated)
 				.ThenBy(entry => entry.ImplementationType.FullName, StringComparer.Ordinal).ToArray();
 			return new ContainerSnapshot(_ids[container], container._parent is null ? null : _ids[container._parent],
-				Array.AsReadOnly(sorted), Array.AsReadOnly(container._children.Select(Capture).ToArray())) { Name = container.Name };
+				Array.AsReadOnly(sorted), Array.AsReadOnly(container.Children.Select(Capture).ToArray())) { Name = container.Name };
 		}
 
 		private RegistrationSnapshot CaptureRegistration(Container context, Binding binding, List<Type> aliases, Container declaring, bool specialization)
@@ -67,7 +70,7 @@ public sealed partial class Container
 			{
 				owner = null;
 				for (var ancestor = context; ancestor is not null; ancestor = ancestor._parent)
-					if (ancestor._ownedInstances.Contains(instance))
+					if (ancestor._ownedInstances?.Contains(instance) == true)
 					{
 						owner = ancestor;
 						break;
@@ -129,7 +132,7 @@ public sealed partial class Container
 	private static (Container? Source, Binding[]? Bindings) InspectContract(Container context, Type type)
 	{
 		if (type == typeof(IResolver))
-			return (context, context._resolverBindings);
+			return (context, context.ResolverBindings);
 
 		for (var current = context; current is not null; current = current._parent)
 		{

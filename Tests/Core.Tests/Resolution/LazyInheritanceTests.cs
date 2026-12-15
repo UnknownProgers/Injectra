@@ -6,6 +6,26 @@ namespace Injectra.Core.Tests.Resolution;
 public sealed class LazyInheritanceTests
 {
 	[Fact]
+	public void EmptyChildCanResolveInheritedServicesAndAddChildrenAfterInspection()
+	{
+		var builder = new ContainerBuilder();
+		builder.Register<ParentAware>(Lifetime.Transient);
+		using var root = builder.Build();
+		using var child = root.CreateChild();
+		var snapshot = child.GetDiagnostics();
+		Assert.Empty(snapshot.Children);
+		Assert.Empty(snapshot.Registrations);
+		Assert.Throws<ResolutionException>(() => child.Resolve<TransientResource>());
+		Assert.Same(child, child.Resolve<ParentAware>().Resolver);
+		Assert.Same(child, Assert.Single(child.ResolveAll<IResolver>()));
+
+		using var grandchild = child.CreateChild();
+		Assert.Same(grandchild, grandchild.Resolve<ParentAware>().Resolver);
+		Assert.Single(child.GetDiagnostics().Children);
+		Assert.Empty(snapshot.Children);
+	}
+
+	[Fact]
 	public void CachedInheritedPlanDoesNotRetainTransientInstances()
 	{
 		var builder = new ContainerBuilder();
