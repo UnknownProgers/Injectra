@@ -35,7 +35,9 @@ public sealed class TypeHandleResolutionTests
 		using var external = new ContainerBuilder().Build();
 		builder.RegisterInstance(external).As(new TypeDelegator(typeof(IResolver)));
 
-		Assert.Throws<RegistrationException>(() => builder.Build());
+		var error = Assert.Throws<RegistrationException>(() => builder.Build());
+		Assert.Equal(FailureReason.ReservedContract, error.Reason);
+		Assert.Equal(typeof(IResolver).TypeHandle, error.ServiceType!.TypeHandle);
 	}
 
 	[Fact]

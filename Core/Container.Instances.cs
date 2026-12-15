@@ -22,7 +22,7 @@ public sealed partial class Container
 			return false;
 		}
 
-		internal void Register(object instance, bool owned, Container? parent)
+		internal void Register(object instance, bool owned, Container context, Type[] contracts)
 		{
 			if (!owned)
 			{
@@ -31,8 +31,9 @@ public sealed partial class Container
 				return;
 			}
 
-			if (ManagedByAncestor(instance, parent))
-				throw new RegistrationException("An instance already managed by an ancestor cannot transfer ownership to a child.");
+			if (ManagedByAncestor(instance, context._parent))
+				throw new RegistrationException("An instance already managed by an ancestor cannot transfer ownership to a child.",
+					FailureReason.OwnershipConflict, contracts.Length == 1 ? contracts[0] : null, instance.GetType(), context.Name);
 
 			_external?.Remove(instance);
 			TakeOwnership(instance);

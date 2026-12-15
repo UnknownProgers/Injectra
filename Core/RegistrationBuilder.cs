@@ -9,6 +9,7 @@ namespace Injectra;
 public sealed class RegistrationBuilder
 {
 	private readonly List<Type> _contracts = [];
+	private readonly string? _containerName;
 	private readonly Lifetime _lifetime;
 	private Func<IResolver, object>? _factory;
 	private object? _instance;
@@ -17,8 +18,10 @@ public sealed class RegistrationBuilder
 	private bool _ownsInstance;
 	private bool _nonLazy;
 
-	internal RegistrationBuilder(Type implementationType, Lifetime lifetime, Func<IResolver, object>? factory = null, object? instance = null)
+	internal RegistrationBuilder(string? containerName, Type implementationType, Lifetime lifetime,
+		Func<IResolver, object>? factory, object? instance)
 	{
+		_containerName = containerName;
 		_implementationType = implementationType;
 		_lifetime = lifetime;
 		_factory = factory;
@@ -49,9 +52,10 @@ public sealed class RegistrationBuilder
 		EnsureMutable();
 		ArgumentNullException.ThrowIfNull(contract);
 		if (_implementationType.IsGenericTypeDefinition)
-			GenericTypes.ValidateContract(_implementationType, contract);
+			GenericTypes.ValidateContract(_implementationType, contract, _containerName);
 		else if (!contract.IsAssignableFrom(_implementationType))
-			throw new RegistrationException($"{_implementationType} does not implement {contract}.");
+			throw new RegistrationException($"{_implementationType} does not implement {contract}.",
+				FailureReason.InvalidContract, contract, _implementationType, _containerName);
 
 		AddContract(contract);
 		return this;
@@ -77,10 +81,10 @@ public sealed class RegistrationBuilder
 		foreach (var contract in contracts)
 		{
 			if (_implementationType.IsGenericTypeDefinition)
-				GenericTypes.ValidateContract(_implementationType, contract);
+				GenericTypes.ValidateContract(_implementationType, contract, _containerName);
 
 			if (!unique.Add(contract.TypeHandle) || _contracts.Any(existing => existing.TypeHandle.Equals(contract.TypeHandle)))
-				throw new RegistrationException($"Contract {contract} is already exposed by this registration.");
+				throw DuplicateContractError(contract);
 		}
 
 		_contracts.AddRange(contracts);
@@ -121,22 +125,29 @@ public sealed class RegistrationBuilder
 		return this;
 	}
 
+	private RegistrationException DuplicateContractError(Type contract) =>
+		new($"Contract {contract} is already exposed by this registration.",
+			FailureReason.DuplicateContract, contract, _implementationType, _containerName);
+
 	private void AddContract(Type contract)
 	{
 		if (_contracts.Contains(contract))
-			throw new RegistrationException($"Contract {contract} is already exposed by this registration.");
+			throw DuplicateContractError(contract);
 
 		_contracts.Add(contract);
 	}
 
 	internal Registration Snapshot(Container owner)
 	{
+		var contracts = _contracts.Count == 0 ? [_implementationType] : _contracts.ToArray();
 		var binding = _instance is not null
 			? new Binding(owner, _implementationType, _instance)
 			: new Binding(owner, _implementationType, _lifetime,
-				_factory is null ? ConstructorActivation.ForType(_implementationType) : new FactoryActivation(_factory));
+				_factory is null
+					? ConstructorActivation.ForType(_implementationType, contracts.Length == 1 ? contracts[0] : null, owner.Name)
+					: new FactoryActivation(_factory));
 
-		return new Registration(binding, _contracts.Count == 0 ? [_implementationType] : _contracts.ToArray(), _ownsInstance, _nonLazy);
+		return new Registration(binding, contracts, _ownsInstance, _nonLazy);
 	}
 
 	internal void Complete()

@@ -11,7 +11,8 @@ internal sealed class Phase<TParticipant, TArgument> : IPhase where TParticipant
 	private readonly Action<TParticipant, TArgument> _invoke;
 	private readonly HashSet<TParticipant> _attached;
 
-	internal Phase(TParticipant[] participants, Action<TParticipant, TArgument> invoke, HashSet<TParticipant> attached)
+	internal Phase(TParticipant[] participants, Action<TParticipant, TArgument> invoke, HashSet<TParticipant> attached,
+		string? containerName)
 	{
 		_participants = participants;
 		_invoke = invoke;
@@ -24,7 +25,8 @@ internal sealed class Phase<TParticipant, TArgument> : IPhase where TParticipant
 			// Roll back only this phase's successful additions, preserving the original participant.
 			for (var j = 0; j < i; j++)
 				attached.Remove(participants[j]);
-			throw new RegistrationException($"The same participant is already attached for {typeof(TParticipant)}.");
+			throw new RegistrationException($"The same participant is already attached for {typeof(TParticipant)}.",
+				FailureReason.DuplicateLifecycleParticipant, typeof(TParticipant), participants[i].GetType(), containerName);
 		}
 	}
 

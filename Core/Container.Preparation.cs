@@ -33,8 +33,8 @@ public sealed partial class Container
 		if (_closedGenerics is not null && _closedGenerics.TryGetValue(key, out var existing))
 			return existing;
 
-		_planner.CheckExpansionDepth();
-		var closed = new Binding(this, implementation, definition.Lifetime, ConstructorActivation.ForType(implementation));
+		_planner.CheckExpansionDepth(this, contract, implementation);
+		var closed = new Binding(this, implementation, definition.Lifetime, ConstructorActivation.ForType(implementation, contract, Name));
 		return _planner.PrepareCached(_closedGenerics ??= [], key, closed);
 	}
 
@@ -54,11 +54,12 @@ public sealed partial class Container
 		internal readonly IEnumerable<Type> ActiveTypes =>
 			_preparing?.Select(binding => binding.ImplementationType) ?? Enumerable.Empty<Type>();
 
-		internal readonly void CheckExpansionDepth()
+		internal readonly void CheckExpansionDepth(Container context, Type contract, Type implementation)
 		{
 			// Expanding dependencies such as A<T> -> A<List<T>> never repeat a closed type.
 			if (_preparing?.Count >= 128)
-				throw new RegistrationException("Generic dependency expansion exceeds the maximum preparation depth of 128.");
+				throw new RegistrationException("Generic dependency expansion exceeds the maximum preparation depth of 128.",
+					FailureReason.GenericExpansionLimitExceeded, contract, implementation, context.Name, context.CapturePath(contract));
 		}
 
 		internal Binding PrepareCached<TKey>(Dictionary<TKey, Binding> cache, TKey key, Binding binding) where TKey : notnull
@@ -77,13 +78,15 @@ public sealed partial class Container
 			}
 		}
 
-		internal void Prepare(Container context, Binding binding)
+		internal void Prepare(Container context, Binding binding, Type? serviceType = null)
 		{
 			if (binding.Prepared || !ReferenceEquals(binding.Owner, context) || binding.ImplementationType.IsGenericTypeDefinition)
 				return;
 
 			if (_preparing?.Contains(binding) == true)
-				throw new RegistrationException($"Circular dependency: {PreparationPath(binding.ImplementationType)}.");
+				throw new RegistrationException($"Circular dependency: {PreparationPath(binding.ImplementationType)}.",
+					FailureReason.CircularDependency, serviceType ?? binding.ImplementationType, binding.ImplementationType,
+					context.Name, context.CapturePath(binding.ImplementationType));
 
 			(_preparing ??= []).Add(binding);
 			try
@@ -93,13 +96,15 @@ public sealed partial class Container
 				for (var i = 0; i < types.Count; i++)
 				{
 					var candidates = context.FindBindings(types[i])
-						?? throw new RegistrationException($"Service is not registered: {PreparationPath(types[i])}.");
+						?? throw new RegistrationException($"Service is not registered: {PreparationPath(types[i])}.",
+							FailureReason.ServiceNotRegistered, types[i], null, context.Name, context.CapturePath(types[i]));
 
 					if (candidates.Length != 1)
-						throw new RegistrationException($"Multiple registrations for {types[i]}: {PreparationPath(types[i])}.");
+						throw new RegistrationException($"Multiple registrations for {types[i]}: {PreparationPath(types[i])}.",
+							FailureReason.AmbiguousRegistration, types[i], null, context.Name, context.CapturePath(types[i]));
 
 					var dependency = candidates[0];
-					Prepare(context, dependency);
+					Prepare(context, dependency, types[i]);
 					dependencies[i] = dependency;
 				}
 				binding.Prepare(dependencies);

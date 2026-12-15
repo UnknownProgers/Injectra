@@ -160,7 +160,7 @@ public sealed class InjectraLifecycle : IDisposable
 				return null;
 
 			attached ??= new HashSet<TPhase>(ReferenceEqualityComparer.Instance);
-			return new Phase<TPhase, TArgument>(participants, invoke, attached);
+			return new Phase<TPhase, TArgument>(participants, invoke, attached, container.Name);
 		}
 
 		var registration = new PhaseRegistration(typeof(TArgument), Create);

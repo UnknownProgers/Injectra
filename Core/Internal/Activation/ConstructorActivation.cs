@@ -10,17 +10,19 @@ internal sealed class ConstructorActivation(
 	Binding[] dependencies,
 	ConstructorInvoker? invoker = null) : IActivation
 {
-	internal static IActivation ForType(Type type)
+	internal static IActivation ForType(Type type, Type? contract, string? containerName)
 	{
 		if (!type.IsClass || type.IsAbstract || (type.ContainsGenericParameters && !type.IsGenericTypeDefinition))
-			throw new RegistrationException($"{type} cannot be constructed. Register an implementation, instance or factory.");
+			throw new RegistrationException($"{type} cannot be constructed. Register an implementation, instance or factory.",
+				FailureReason.InvalidImplementation, contract, type, containerName);
 
 		if (GeneratedConstructors.Find(type) is { } generated)
 			return generated;
 
 		var constructors = type.GetConstructors();
 		if (constructors.Length != 1)
-			throw new RegistrationException($"{type} must have exactly one public constructor.");
+			throw new RegistrationException($"{type} must have exactly one public constructor.",
+				FailureReason.InvalidConstructor, contract, type, containerName);
 
 		var constructor = constructors[0];
 		var parameters = constructor.GetParameters();

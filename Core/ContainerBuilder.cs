@@ -148,13 +148,15 @@ public sealed class ContainerBuilder
 			{
 				var handle = contract.TypeHandle;
 				if (handle.Equals(typeof(IResolver).TypeHandle))
-					throw new RegistrationException("IResolver is reserved for the current container.");
+					throw new RegistrationException("IResolver is reserved for the current container.",
+						FailureReason.ReservedContract, contract, binding.ImplementationType, _name);
 
 				if (bindings.TryAdd(handle, registered))
 					continue;
 
 				if (!contract.IsInterface)
-					throw new RegistrationException($"Service {contract} is already registered.");
+					throw new RegistrationException($"Service {contract} is already registered.",
+						FailureReason.DuplicateRegistration, contract, binding.ImplementationType, _name);
 
 				// Small groups cost less to copy than to index in a second dictionary.
 				var existing = bindings[handle];
@@ -181,7 +183,7 @@ public sealed class ContainerBuilder
 
 		foreach (var registration in registrations)
 			if (registration.Binding.Instance is { } instance)
-				container.RegisterInstance(instance, registration.OwnsInstance);
+				container.RegisterInstance(instance, registration.OwnsInstance, registration.Contracts);
 
 		_parent?.AttachChild(container);
 		Complete();
@@ -237,7 +239,7 @@ public sealed class ContainerBuilder
 		if (!Enum.IsDefined(lifetime))
 			throw new ArgumentOutOfRangeException(nameof(lifetime));
 
-		var registration = new RegistrationBuilder(implementationType, lifetime, factory, instance);
+		var registration = new RegistrationBuilder(_name, implementationType, lifetime, factory, instance);
 		_registrations ??= [];
 		_registrations.Add(registration);
 

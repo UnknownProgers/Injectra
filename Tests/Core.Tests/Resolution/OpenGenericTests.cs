@@ -191,7 +191,12 @@ public sealed class OpenGenericTests
 		builder.Register(typeof(Expanding<>), Lifetime.Transient);
 		using var container = builder.Build();
 		for (var i = 0; i < 2; i++)
-			Assert.Throws<RegistrationException>(() => container.Resolve<Expanding<int>>());
+		{
+			var error = Assert.Throws<RegistrationException>(() => container.Resolve<Expanding<int>>());
+			Assert.Equal(FailureReason.GenericExpansionLimitExceeded, error.Reason);
+			Assert.Equal(typeof(Expanding<int>), error.DependencyPath[0]);
+			Assert.Equal(error.ServiceType, error.DependencyPath[^1]);
+		}
 	}
 
 	[Fact]

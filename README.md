@@ -168,6 +168,17 @@ Invalid requests, ambiguous registrations, missing dependencies and activation e
 Injectra checks ambiguity before invoking factories. The default methods for third-party implementations of
 `IResolver` use `ResolveAll`, which can activate multiple services before detecting ambiguity.
 
+### Registration failures
+
+Use `RegistrationException.Reason` to distinguish invalid contracts, constructor graph errors,
+ownership conflicts and Lifecycle failures. For example, if `Player` requires a missing `IInput`,
+`Build()` reports `FailureReason.ServiceNotRegistered` with `ServiceType` set to `typeof(IInput)`
+and a dependency path of `Player -> IInput`. Open generic graphs can also fail when first closed during resolution.
+
+`ContainerName` is null for unnamed containers. `ServiceType` can be null when a registration exposes
+several contracts and the failure applies to the whole registration. `ImplementationType` can be null
+when no unique implementation was found. Errors outside graph traversal can have an empty `DependencyPath`.
+
 ### Resolution failures
 
 Use `ResolutionException.Reason` to distinguish failures without parsing the message.

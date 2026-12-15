@@ -127,8 +127,11 @@ public sealed class ChildLifecycleIntegrationTests
 	{
 		var state = new State();
 		using var root = new ContainerBuilder().UseLifecycle().Build();
-		Assert.Throws<RegistrationException>(() => root.CreateChild(b =>
-			b.Register<IFrameTickable>(_ => new Session(state), Lifetime.Transient)));
+		var error = Assert.Throws<RegistrationException>(() => root.CreateChild(b =>
+			b.Register<IFrameTickable>(_ => new Session(state), Lifetime.Transient), "Level"));
+		Assert.Equal(FailureReason.InvalidLifetime, error.Reason);
+		Assert.Equal(typeof(IFrameTickable), error.ServiceType);
+		Assert.Equal("Level", error.ContainerName);
 		Assert.Equal(0, state.Constructions);
 	}
 
@@ -140,8 +143,12 @@ public sealed class ChildLifecycleIntegrationTests
 		var builder = new ContainerBuilder().UseLifecycle();
 		builder.RegisterInstance<IFrameTickable>(participant);
 		using var root = builder.Build();
-		Assert.Throws<RegistrationException>(() => root.CreateChild(b =>
-			b.RegisterInstance<IFrameTickable>(participant)));
+		var error = Assert.Throws<RegistrationException>(() => root.CreateChild(b =>
+			b.RegisterInstance<IFrameTickable>(participant), "Level"));
+		Assert.Equal(FailureReason.DuplicateLifecycleParticipant, error.Reason);
+		Assert.Equal(typeof(IFrameTickable), error.ServiceType);
+		Assert.Equal(typeof(Session), error.ImplementationType);
+		Assert.Equal("Level", error.ContainerName);
 		var lifecycle = root.Resolve<InjectraLifecycle>();
 		lifecycle.Initialize();
 		lifecycle.Tick(0.1);

@@ -228,7 +228,8 @@ public sealed partial class Container : IResolver, IDisposable
 
 		foreach (var binding in bindings)
 			if (binding.Lifetime != Lifetime.Singleton)
-				throw new RegistrationException($"Contract {typeof(T)} requires singleton or instance registrations.");
+				throw new RegistrationException($"Contract {typeof(T)} requires singleton or instance registrations.",
+					FailureReason.InvalidLifetime, typeof(T), binding.ImplementationType, Name);
 
 		var results = new T[bindings.Length];
 		for (var i = 0; i < bindings.Length; i++)
@@ -349,7 +350,7 @@ public sealed partial class Container : IResolver, IDisposable
 		}
 	}
 
-	internal void RegisterInstance(object instance, bool owned) => _instances.Register(instance, owned, _parent);
+	internal void RegisterInstance(object instance, bool owned, Type[] contracts) => _instances.Register(instance, owned, this, contracts);
 
 	internal void AttachChild(Container child)
 	{
