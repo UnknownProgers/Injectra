@@ -1,3 +1,4 @@
+using Injectra.Internal;
 using Injectra.Internal.Resolution;
 
 namespace Injectra;
@@ -21,14 +22,13 @@ public sealed partial class Container : IResolver, IDisposable
 	private Dictionary<RuntimeTypeHandle, Binding[]>? _lookupCache;
 
 	private Dictionary<(Binding Definition, Type Implementation), Binding>? _closedGenerics;
+	private IContainerObserver[] _observers = [];
 	private State _state = State.Preparing;
 	private int _activeOperations;
 	internal bool IsRoot => _parent is null;
 	internal bool IsDisposed => _state is State.Disposing or State.Disposed;
 	internal bool IsPrepared => _state == State.Active;
 	internal IReadOnlyList<Container> Children => _children is null ? Array.Empty<Container>() : _children;
-	internal Action<Container>? ChildBuilt { get; set; }
-	internal Action? Closing { get; set; }
 
 	/// <summary>Gets the optional diagnostic name specified by the builder. Null by default.</summary>
 	public string? Name { get; }
@@ -83,7 +83,7 @@ public sealed partial class Container : IResolver, IDisposable
 		try
 		{
 			if (IsPrepared)
-				ChildBuilt?.Invoke(child);
+				NotifyChildPrepared(child);
 			return child;
 		}
 		catch (Exception setupError)
@@ -107,10 +107,10 @@ public sealed partial class Container : IResolver, IDisposable
 			throw new InvalidOperationException("Container preparation has already completed.");
 
 		_state = State.Active;
-		if (ChildBuilt is null || _children is null)
+		if (_observers.Length == 0 || _children is null)
 			return;
 		for (var i = 0; i < _children.Count; i++)
-			ChildBuilt(_children[i]);
+			NotifyChildPrepared(_children[i]);
 	}
 
 	/// <inheritdoc />
@@ -320,10 +320,47 @@ public sealed partial class Container : IResolver, IDisposable
 
 	internal void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(IsDisposed, this);
 
+	internal bool HasObserver<T>() where T : IContainerObserver
+	{
+		foreach (var observer in _observers)
+			if (observer is T)
+				return true;
+
+		return false;
+	}
+
+	// Copy on subscription changes so callbacks can detach during notification.
+	internal void Subscribe(IContainerObserver observer)
+	{
+		ThrowIfDisposed();
+		_observers = _observers.Length == 0 ? [observer] : [.. _observers, observer];
+	}
+
+	internal void Unsubscribe(IContainerObserver observer)
+	{
+		for (var i = 0; i < _observers.Length; i++)
+		{
+			if (!ReferenceEquals(_observers[i], observer))
+				continue;
+
+			_observers = _observers.Length == 1 ? [] : [.. _observers.AsSpan(0, i), .. _observers.AsSpan(i + 1)];
+			return;
+		}
+	}
+
+	private void NotifyChildPrepared(Container child)
+	{
+		foreach (var observer in _observers)
+			observer.ChildPrepared(child);
+	}
+
 	private void NotifyClosing()
 	{
-		Closing?.Invoke();
-		Closing = null;
+		var observers = _observers;
+		_observers = [];
+		foreach (var observer in observers)
+			observer.Closing();
+
 		if (_children is not null)
 			foreach (var child in _children)
 				child.NotifyClosing();
@@ -357,8 +394,6 @@ public sealed partial class Container : IResolver, IDisposable
 		_closedGenerics?.Clear();
 		_parent?._children?.Remove(this);
 		_parent = null;
-		ChildBuilt = null;
-		Closing = null;
 		_state = State.Disposed;
 
 		if (errors is not null)

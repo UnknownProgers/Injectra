@@ -38,8 +38,7 @@ public sealed class InjectraLifecycle : IDisposable
 			throw new InvalidOperationException("UseLifecycle configuration must not initialize or dispose the manager.");
 
 		_sealed = true;
-		_source!.Closing = _root.Dispose;
-		_source!.ChildBuilt = ChildBuilt;
+		_source!.Subscribe(_root);
 		if (!_source.IsPrepared)
 			return;
 
@@ -49,7 +48,7 @@ public sealed class InjectraLifecycle : IDisposable
 		ProcessChildren();
 	}
 
-	private void ChildBuilt(Container child)
+	internal void ChildPrepared(Container child)
 	{
 		if (_state is State.Faulted or State.Disposed)
 			throw new InvalidOperationException("Cannot attach children to a stopped lifecycle.");
@@ -76,7 +75,7 @@ public sealed class InjectraLifecycle : IDisposable
 
 	private void AttachChild(Container child)
 	{
-		if (child.IsDisposed || child.Closing is not null)
+		if (child.IsDisposed || child.HasObserver<LifecycleDispatcher>())
 			return;
 
 		var dispatcher = new LifecycleDispatcher(child, this);
@@ -85,8 +84,7 @@ public sealed class InjectraLifecycle : IDisposable
 			foreach (var (type, phase) in _phases)
 				phase.Attach(type, child, dispatcher);
 
-			child.Closing = dispatcher.Dispose;
-			child.ChildBuilt = ChildBuilt;
+			child.Subscribe(dispatcher);
 			_dispatchers.Add(dispatcher);
 			if (_state == State.Ready)
 				dispatcher.Initialize();
@@ -300,7 +298,6 @@ public sealed class InjectraLifecycle : IDisposable
 			throw new InvalidOperationException("Cannot dispose during a lifecycle callback.");
 
 		_state = State.Disposed;
-		_source!.ChildBuilt = null;
 		foreach (var dispatcher in _dispatchers)
 			dispatcher.Dispose();
 		_dispatchers.Clear();

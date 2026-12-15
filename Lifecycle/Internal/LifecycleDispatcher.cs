@@ -1,12 +1,18 @@
+using Injectra.Internal;
+
 namespace Injectra.Lifecycle.Internal;
 
-internal sealed class LifecycleDispatcher(Container container, InjectraLifecycle lifecycle) : IDisposable
+internal sealed class LifecycleDispatcher(Container container, InjectraLifecycle lifecycle) : IDisposable, IContainerObserver
 {
 	private Container? _container = container;
 	private Dictionary<RuntimeTypeHandle, IPhase>? _phases;
 	internal bool IsStopped => _container is null;
 
 	internal void AddPhase(RuntimeTypeHandle type, IPhase phase) => (_phases ??= []).Add(type, phase);
+
+	void IContainerObserver.ChildPrepared(Container child) => lifecycle.ChildPrepared(child);
+
+	void IContainerObserver.Closing() => Dispose();
 
 	internal void Initialize() => Dispatch<IInitializable, byte>(0);
 
@@ -22,8 +28,7 @@ internal sealed class LifecycleDispatcher(Container container, InjectraLifecycle
 		if (_container is null)
 			return;
 
-		_container.ChildBuilt = null;
-		_container.Closing = null;
+		_container.Unsubscribe(this);
 		_container = null;
 		if (_phases is not null)
 			foreach (var phase in _phases.Values)

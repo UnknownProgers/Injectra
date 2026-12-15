@@ -65,6 +65,27 @@ public sealed class ChildLifecycleIntegrationTests
 	}
 
 	[Fact]
+	public void DisposingLifecycleDetachesRootAndExistingChildrenWithoutClosingThem()
+	{
+		using var root = new ContainerBuilder().UseLifecycle().Build();
+		using var child = root.CreateChild();
+		var lifecycle = root.Resolve<InjectraLifecycle>();
+		lifecycle.Initialize();
+		lifecycle.Dispose();
+
+		var state = new State();
+		void Register(ContainerBuilder builder) =>
+			builder.Register<Session>(_ => new Session(state), Lifetime.Singleton).AsImplementedInterfaces();
+
+		using var sibling = root.CreateChild(Register);
+		using var grandchild = child.CreateChild(Register);
+		Assert.Equal(0, state.Constructions);
+		Assert.NotSame(sibling.Resolve<IInitializable>(), grandchild.Resolve<IInitializable>());
+		Assert.Equal(2, state.Constructions);
+		Assert.Equal(0, state.Initializations);
+	}
+
+	[Fact]
 	public void GrandchildrenParticipateInCustomPhasesWithoutRepeatedSetup()
 	{
 		var state = new State();
