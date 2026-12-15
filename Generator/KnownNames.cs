@@ -15,6 +15,7 @@ internal static class KnownNames
 	internal const string RegisterInstanceMethod = "RegisterInstance";
 	internal const string NonLazyMethod = "NonLazy";
 	internal const string ResolveMethod = "Resolve";
+	internal const string TryResolveMethod = "TryResolve";
 	internal const string ResolveAllMethod = "ResolveAll";
 	internal const string GeneratedConstructors = "Injectra.Generation.GeneratedConstructors";
 	internal const string RegisterGeneratedConstructor = "Register";

@@ -5,6 +5,32 @@ namespace Injectra.Generator.Tests;
 
 public sealed class OpenGenericGeneratorTests
 {
+	[Theory]
+	[InlineData("container.TryResolve<IRepository<int>>(out var service)")]
+	[InlineData("resolver.TryResolve(typeof(IRepository<int>), out var service)")]
+	public void TryResolveDiscoversClosedConstructor(string call)
+	{
+		var result = Generate(
+			$$"""
+			using Injectra;
+			public interface IRepository<T>;
+			public sealed class Repository<T> : IRepository<T>;
+			public static class Entry
+			{
+				public static bool Run()
+				{
+					var builder = new ContainerBuilder();
+					builder.Register(typeof(Repository<>), Lifetime.Singleton).As(typeof(IRepository<>));
+					using var container = builder.Build();
+					IResolver resolver = container;
+					return {{call}} && service is Repository<int>;
+				}
+			}
+			""");
+		Assert.Contains("new global::Repository<int>()", result.Source);
+		Assert.Equal(true, Run(result.Compilation));
+	}
+
 	[Fact]
 	public void ImplementedInterfacesDiscoverClosedConstructor()
 	{

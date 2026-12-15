@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Injectra;
 
 /// <summary>Resolves registered services and their dependencies.</summary>
@@ -27,6 +29,37 @@ public interface IResolver
 	/// <exception cref="ObjectDisposedException">The container was disposed.</exception>
 	/// <remarks>Exceptions from user constructors and factories propagate without being wrapped.</remarks>
 	object Resolve(Type serviceType);
+
+	/// <summary>Attempts to resolve a single service using the same lifetime rules as Resolve.</summary>
+	/// <typeparam name="T">The service contract.</typeparam>
+	/// <param name="service">The resolved instance on success, otherwise the default value.</param>
+	/// <returns>False only when the requested contract has no registration.</returns>
+	/// <remarks>
+	/// Ambiguous registrations, invalid dependency graphs, disposal and activation errors propagate.
+	/// The default implementation uses ResolveAll and may activate multiple services before detecting ambiguity.
+	/// </remarks>
+	bool TryResolve<T>([MaybeNullWhen(false)] out T service) => TrySingle(ResolveAll<T>(), typeof(T), out service);
+
+	/// <summary>Attempts to resolve a single service by its closed contract type.</summary>
+	/// <param name="serviceType">The closed service contract.</param>
+	/// <param name="service">The resolved instance on success, otherwise null.</param>
+	/// <returns>False only when the requested contract has no registration.</returns>
+	/// <exception cref="ArgumentNullException">The contract is null.</exception>
+	/// <remarks>
+	/// Open contracts, ambiguous registrations, invalid dependency graphs, disposal and activation errors propagate.
+	/// The default implementation uses ResolveAll and may activate multiple services before detecting ambiguity.
+	/// </remarks>
+	bool TryResolve(Type serviceType, [NotNullWhen(true)] out object? service) =>
+		TrySingle(ResolveAll(serviceType), serviceType, out service);
+
+	private static bool TrySingle<T>(IReadOnlyList<T> services, Type type, [MaybeNullWhen(false)] out T service)
+	{
+		if (services.Count > 1)
+			throw new ResolutionException($"Multiple registrations for {type}. Use ResolveAll to request all services.");
+
+		service = services.Count == 0 ? default : services[0];
+		return services.Count != 0;
+	}
 
 	/// <summary>Resolves all registrations of a service contract, or returns an empty list if none exist.</summary>
 	/// <typeparam name="T">The closed service contract.</typeparam>

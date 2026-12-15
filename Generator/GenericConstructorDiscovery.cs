@@ -87,7 +87,7 @@ internal static class GenericConstructorDiscovery
 
 		var registration = method.Name == KnownNames.RegisterMethod &&
 			SymbolEqualityComparer.Default.Equals(method.ContainingType, core.GetTypeByMetadataName(KnownNames.ContainerBuilder));
-		var resolution = (method.Name == KnownNames.ResolveMethod || method.Name == KnownNames.ResolveAllMethod) &&
+		var resolution = (method.Name is KnownNames.ResolveMethod or KnownNames.ResolveAllMethod or KnownNames.TryResolveMethod) &&
 			(SymbolEqualityComparer.Default.Equals(method.ContainingType, core.GetTypeByMetadataName(KnownNames.Container)) ||
 				SymbolEqualityComparer.Default.Equals(method.ContainingType, core.GetTypeByMetadataName(KnownNames.Resolver)));
 		if (!registration && !resolution)

@@ -140,6 +140,23 @@ individual lifetimes. A single `Resolve<IInput>()` throws if the contract is amb
 graph preparation. Unregistered closed contracts return an empty list from `ResolveAll`. Duplicate concrete registrations remain invalid.
 A child with local registrations overrides the inherited set rather than merging with it. Result order is unspecified.
 
+### Optional services
+
+Use `TryResolve` on a container or an `IResolver` when a service is optional.
+
+```csharp
+if (resolver.TryResolve<IInput>(out var input))
+	input.Poll();
+
+if (resolver.TryResolve(typeof(IInput), out var service))
+	((IInput)service).Poll();
+```
+
+Only a missing registration for the requested contract returns `false` and sets the output to its default value.
+Invalid requests, ambiguous registrations, missing dependencies and activation errors still throw.
+Injectra checks ambiguity before invoking factories. The default methods for third-party implementations of
+`IResolver` use `ResolveAll`, which can activate multiple services before detecting ambiguity.
+
 ### Eager singleton creation
 
 Use `.NonLazy()` to create a singleton and its dependencies during `Build()`, after registration validation and dependency preparation:

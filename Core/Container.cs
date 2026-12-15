@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Injectra.Internal;
 using Injectra.Internal.Resolution;
 
@@ -134,10 +135,36 @@ public sealed partial class Container : IResolver, IDisposable
 		return ResolveInternal(serviceType);
 	}
 
-	private object ResolveInternal(Type serviceType)
+	/// <inheritdoc />
+	public bool TryResolve<T>([MaybeNullWhen(false)] out T service)
 	{
-		var binding = FindBinding(serviceType)
-			?? throw new ResolutionException($"Service is not registered: {FormatPath(serviceType)}.");
+		ThrowIfDisposed();
+		var instance = ResolveOptional(typeof(T));
+		service = instance is null ? default : (T)instance;
+		return instance is not null;
+	}
+
+	/// <inheritdoc />
+	public bool TryResolve(Type serviceType, [NotNullWhen(true)] out object? service)
+	{
+		ThrowIfDisposed();
+		ArgumentNullException.ThrowIfNull(serviceType);
+		if (serviceType.ContainsGenericParameters)
+			throw new ResolutionException("An open generic type cannot be resolved directly.");
+
+		service = ResolveOptional(serviceType);
+		return service is not null;
+	}
+
+	private object ResolveInternal(Type serviceType) => ResolveOptional(serviceType)
+		?? throw new ResolutionException($"Service is not registered: {FormatPath(serviceType)}.");
+
+	private object? ResolveOptional(Type serviceType)
+	{
+		var binding = FindBinding(serviceType);
+		if (binding is null)
+			return null;
+
 		if (!binding.Prepared)
 			_planner.Prepare(this, binding);
 

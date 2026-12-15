@@ -19,7 +19,7 @@ public sealed class ConstructorGenerator : IIncrementalGenerator
 			static (node, _) => node is InvocationExpressionSyntax invocation &&
 				invocation.Expression is MemberAccessExpressionSyntax member &&
 				member.Name.Identifier.ValueText is KnownNames.RegisterMethod or KnownNames.ResolveMethod
-					or KnownNames.ResolveAllMethod,
+					or KnownNames.ResolveAllMethod or KnownNames.TryResolveMethod,
 			static (syntax, _) => (InvocationExpressionSyntax)syntax.Node);
 
 		var constructors = calls.Collect().Combine(context.CompilationProvider)
