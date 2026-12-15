@@ -140,6 +140,17 @@ individual lifetimes. A single `Resolve<IInput>()` throws if the contract is amb
 graph preparation. Unregistered closed contracts return an empty list from `ResolveAll`. Duplicate concrete registrations remain invalid.
 A child with local registrations overrides the inherited set rather than merging with it. Result order is unspecified.
 
+### Checking registrations
+
+Use `resolver.IsRegistered<IInput>()` or `resolver.IsRegistered(typeof(IInput))` to check whether a contract is visible
+without preparing dependencies, closing generic types or running factories. The check includes inherited contracts
+and the built-in `IResolver`. Multiple registrations count as a match even though a single `Resolve` would be ambiguous.
+
+An open registration such as `IRepository<>` matches `IRepository<int>` without validating generic constraints.
+The reverse lookup `IsRegistered(typeof(IRepository<>))` checks only for the open registration.
+Custom resolvers can implement `IsRegistered(Type)` to support both overloads. Otherwise the default methods throw
+`NotSupportedException` to avoid activating services during inspection.
+
 ### Optional services
 
 Use `TryResolve` on a container or an `IResolver` when a service is optional.

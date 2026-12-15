@@ -5,6 +5,30 @@ namespace Injectra;
 /// <summary>Resolves registered services and their dependencies.</summary>
 public interface IResolver
 {
+	/// <summary>Checks for a visible registration without resolving the service.</summary>
+	/// <typeparam name="T">The service contract.</typeparam>
+	/// <returns>True if at least one local or inherited registration matches the contract.</returns>
+	/// <exception cref="ObjectDisposedException">The container was disposed.</exception>
+	/// <exception cref="NotSupportedException">The resolver does not support registration inspection.</exception>
+	/// <remarks>Does not validate generic constraints, dependencies or uniqueness.</remarks>
+	bool IsRegistered<T>() => IsRegistered(typeof(T));
+
+	/// <summary>Checks for a visible registration without resolving the service.</summary>
+	/// <param name="serviceType">A service contract or an open generic definition.</param>
+	/// <returns>True if at least one local or inherited registration matches the contract.</returns>
+	/// <exception cref="ArgumentNullException">The contract is null.</exception>
+	/// <exception cref="ObjectDisposedException">The container was disposed.</exception>
+	/// <exception cref="NotSupportedException">The resolver does not support registration inspection.</exception>
+	/// <remarks>
+	/// A closed request can match an open registration. Querying an open definition checks only that definition.
+	/// Does not validate generic constraints, dependencies or uniqueness.
+	/// </remarks>
+	bool IsRegistered(Type serviceType)
+	{
+		ArgumentNullException.ThrowIfNull(serviceType);
+		throw new NotSupportedException("This resolver does not support registration inspection.");
+	}
+
 	/// <summary>Gets an instance of a registered service according to its lifetime.</summary>
 	/// <typeparam name="T">The service contract to resolve.</typeparam>
 	/// <returns>The resolved service instance.</returns>

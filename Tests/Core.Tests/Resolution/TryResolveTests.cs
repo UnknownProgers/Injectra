@@ -111,6 +111,23 @@ public sealed class TryResolveTests
 		Assert.False(resolver.TryResolve<Service>(out _));
 	}
 
+	[Fact]
+	public void DefaultRegistrationChecksDoNotResolveThroughLegacyResolvers()
+	{
+		var calls = 0;
+		var builder = new ContainerBuilder();
+		builder.Register<Service>(_ =>
+		{
+			calls++;
+			return new Service();
+		}, Lifetime.Transient);
+		using var container = builder.Build();
+		IResolver resolver = new Forwarder(container);
+		Assert.Throws<NotSupportedException>(() => resolver.IsRegistered<Service>());
+		Assert.Throws<NotSupportedException>(() => resolver.IsRegistered(typeof(Service)));
+		Assert.Equal(0, calls);
+	}
+
 	private sealed class Forwarder(IResolver source) : IResolver
 	{
 		public T Resolve<T>() => source.Resolve<T>();

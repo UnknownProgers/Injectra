@@ -115,6 +115,17 @@ public sealed partial class Container : IResolver, IDisposable
 	}
 
 	/// <inheritdoc />
+	public bool IsRegistered<T>() => IsRegistered(typeof(T));
+
+	/// <inheritdoc />
+	public bool IsRegistered(Type serviceType)
+	{
+		ThrowIfDisposed();
+		ArgumentNullException.ThrowIfNull(serviceType);
+		return serviceType == typeof(IResolver) || FindLocalBindings(serviceType) is not null || FindParentBindings(serviceType) is not null;
+	}
+
+	/// <inheritdoc />
 	public T Resolve<T>()
 	{
 		ThrowIfDisposed();
