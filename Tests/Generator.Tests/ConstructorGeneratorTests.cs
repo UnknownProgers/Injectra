@@ -17,6 +17,46 @@ public sealed class ConstructorGeneratorTests
 		.ToArray();
 
 	[Fact]
+	public void IncrementalEditsReuseUnchangedConstructorRegistrations()
+	{
+		var services = CSharpSyntaxTree.ParseText(
+			"""
+			using Injectra;
+			public sealed class Clock;
+			public static class Entry
+			{
+				public static void Register(ContainerBuilder builder)
+				{
+					builder.Register<Clock>(Lifetime.Singleton);
+					builder.Register<Service>(Lifetime.Transient);
+				}
+			}
+			""");
+		var service = CSharpSyntaxTree.ParseText("public sealed class Service;");
+		var unrelated = CSharpSyntaxTree.ParseText("class Other;");
+		var compilation = CSharpCompilation.Create("Incremental", [services, service, unrelated], References,
+			new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+		GeneratorDriver driver = CSharpGeneratorDriver.Create([new ConstructorGenerator().AsSourceGenerator()],
+			driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+		driver = driver.RunGenerators(compilation);
+
+		compilation = compilation.ReplaceSyntaxTree(unrelated, CSharpSyntaxTree.ParseText("class Other { public int Value; }"));
+		driver = driver.RunGenerators(compilation);
+		var unchanged = driver.GetRunResult().Results.Single();
+		var registrations = unchanged.TrackedSteps["Injectra.Registrations"].SelectMany(step => step.Outputs).ToArray();
+		Assert.Equal(2, registrations.Length);
+		Assert.All(registrations, output => Assert.Equal(IncrementalStepRunReason.Cached, output.Reason));
+
+		compilation = compilation.ReplaceSyntaxTree(service, CSharpSyntaxTree.ParseText("public sealed class Service(Clock clock);"));
+		driver = driver.RunGenerators(compilation);
+		var changed = driver.GetRunResult().Results.Single();
+		var outputs = changed.TrackedSteps["Injectra.Registrations"].SelectMany(step => step.Outputs);
+		Assert.Single(outputs, output => output.Reason == IncrementalStepRunReason.Cached);
+		Assert.Single(outputs, output => output.Reason == IncrementalStepRunReason.Modified);
+		Assert.Contains("context.Resolve<global::Clock>(0)", Assert.Single(changed.GeneratedSources).SourceText.ToString());
+	}
+
+	[Fact]
 	public void GeneratesDirectConstructorCallsAndRunsTheResult()
 	{
 		var result = Generate("""

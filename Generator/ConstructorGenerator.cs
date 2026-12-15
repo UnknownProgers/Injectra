@@ -22,16 +22,30 @@ public sealed class ConstructorGenerator : IIncrementalGenerator
 					or KnownNames.ResolveAllMethod,
 			static (syntax, _) => (InvocationExpressionSyntax)syntax.Node);
 
-		context.RegisterSourceOutput(calls.Collect().Combine(context.CompilationProvider), static (output, input) =>
-		{
-			var compilation = input.Right;
-			var types = GenericConstructorDiscovery.Find(compilation, input.Left, output.CancellationToken);
-			var sources = types.Select(type => Describe(type, compilation)).ToImmutableArray();
-			Emit(output, sources);
-		});
+		var constructors = calls.Collect().Combine(context.CompilationProvider)
+			.SelectMany(static (input, token) => Discover(input.Right, input.Left, token))
+			.WithTrackingName("Injectra.Constructors");
+		var registrations = constructors.Select(static (constructor, _) => Render(constructor))
+			.WithTrackingName("Injectra.Registrations");
+		context.RegisterSourceOutput(registrations.Collect(), static (output, sources) => Emit(output, sources));
 	}
 
-	private static string? Describe(INamedTypeSymbol type, Compilation compilation)
+	private static ImmutableArray<ConstructorDescription> Discover(Compilation compilation,
+		ImmutableArray<InvocationExpressionSyntax> calls, CancellationToken token)
+	{
+		var descriptions = ImmutableArray.CreateBuilder<ConstructorDescription>();
+		foreach (var type in GenericConstructorDiscovery.Find(compilation, calls, token))
+		{
+			token.ThrowIfCancellationRequested();
+			if (Describe(type, compilation) is { } description)
+				descriptions.Add(description);
+		}
+
+		descriptions.Sort(static (left, right) => StringComparer.Ordinal.Compare(left.Name, right.Name));
+		return descriptions.ToImmutable();
+	}
+
+	private static ConstructorDescription? Describe(INamedTypeSymbol type, Compilation compilation)
 	{
 		var constructors = type.InstanceConstructors.Where(ctor => ctor.DeclaredAccessibility == Accessibility.Public).ToArray();
 		if (constructors.Length != 1)
@@ -55,11 +69,16 @@ public sealed class ConstructorGenerator : IIncrementalGenerator
 		if (IsObsoleteError(type, obsolete) || IsObsoleteError(constructor, obsolete))
 			return null;
 
-		var name = Name(type);
+		return new ConstructorDescription(Name(type), constructor.Parameters.Select(parameter => Name(parameter.Type)).ToImmutableArray());
+	}
+
+	private static string Render(ConstructorDescription constructor)
+	{
+		var name = constructor.Name;
 		var parameters = constructor.Parameters;
-		var dependencies = string.Join(",\n", parameters.Select(parameter => $"typeof({Name(parameter.Type)})"));
+		var dependencies = string.Join(",\n", parameters.Select(parameter => $"typeof({parameter})"));
 		var arguments = string.Join(",\n", parameters.Select((parameter, index) =>
-			$"context.{KnownNames.ResolveArgument}<{Name(parameter.Type)}>({index})"));
+			$"context.{KnownNames.ResolveArgument}<{parameter}>({index})"));
 
 		var dependencyArray = parameters.Length == 0
 			? "global::System.Type.EmptyTypes"
@@ -128,10 +147,9 @@ public sealed class ConstructorGenerator : IIncrementalGenerator
 
 	internal static string Name(ITypeSymbol type) => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
-	private static void Emit(SourceProductionContext context, ImmutableArray<string?> sources)
+	private static void Emit(SourceProductionContext context, ImmutableArray<string> sources)
 	{
 		var registrations = sources
-			.Where(source => source is not null)
 			.Distinct(StringComparer.Ordinal)
 			.OrderBy(source => source, StringComparer.Ordinal)
 			.ToArray();
