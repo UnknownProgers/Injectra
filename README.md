@@ -262,6 +262,14 @@ it. Open generic inference is supported for discoverable closed types. Types the
 No separate registration syntax is needed. When referencing projects directly, reference Core and optionally Lifecycle, and add the
 generator as an analyzer, as shown in [Core.Tests.csproj](Tests/Core.Tests/Core.Tests.csproj).
 
+### Trimming and NativeAOT
+
+Injectra 0.8.0-alpha.1 does not officially support trimmed or NativeAOT deployments.
+In a .NET 11 Linux x64 test, a service with a generated constructor resolved in both modes.
+A service using reflection failed during `Build()` in both modes, and an open generic registration failed during
+`Build()` under NativeAOT. Source generation alone does not guarantee compatibility.
+For this release, keep `PublishTrimmed` and `PublishAot` disabled.
+
 ### Registration diagnostics
 
 The package includes a Roslyn analyzer for registrations. Constructor checks apply to known implementations
