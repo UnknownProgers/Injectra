@@ -168,6 +168,28 @@ Invalid requests, ambiguous registrations, missing dependencies and activation e
 Injectra checks ambiguity before invoking factories. The default methods for third-party implementations of
 `IResolver` use `ResolveAll`, which can activate multiple services before detecting ambiguity.
 
+### Resolution failures
+
+Use `ResolutionException.Reason` to distinguish failures without parsing the message.
+For example, a factory can request a dependency that is missing from its container.
+
+```csharp
+try
+{
+	container.Resolve<Player>();
+}
+catch (ResolutionException error) when (error.Reason == FailureReason.ServiceNotRegistered)
+{
+	Console.WriteLine($"{error.ContainerName} is missing {error.ServiceType}");
+	Console.WriteLine(string.Join(" -> ", error.DependencyPath.Select(type => type.Name)));
+	throw;
+}
+```
+
+`ServiceType` identifies the requested contract and `ImplementationType` identifies the implementation when known.
+`DependencyPath` is a read-only snapshot of the reporting container's local path. It can be empty.
+Exceptions thrown by user constructors and factories propagate unchanged.
+
 ### Eager singleton creation
 
 Use `.NonLazy()` to create a singleton and its dependencies during `Build()`, after registration validation and dependency preparation:

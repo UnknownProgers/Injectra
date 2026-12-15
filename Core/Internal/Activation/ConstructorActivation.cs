@@ -35,7 +35,7 @@ internal sealed class ConstructorActivation(
 
 	public object Create(Container container)
 	{
-		object Argument(int index) => container.ResolveBinding(dependencies[index]);
+		object Argument(int index) => container.ResolveBinding(dependencies[index], DependencyTypes[index]);
 
 		return dependencies.Length switch
 		{
@@ -52,7 +52,7 @@ internal sealed class ConstructorActivation(
 	{
 		var arguments = new object?[dependencies.Length];
 		for (var i = 0; i < dependencies.Length; i++)
-			arguments[i] = container.ResolveBinding(dependencies[i]);
+			arguments[i] = container.ResolveBinding(dependencies[i], DependencyTypes[i]);
 
 		return invoker!.Invoke(arguments.AsSpan());
 	}

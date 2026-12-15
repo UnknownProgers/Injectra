@@ -79,7 +79,8 @@ public interface IResolver
 	private static bool TrySingle<T>(IReadOnlyList<T> services, Type type, [MaybeNullWhen(false)] out T service)
 	{
 		if (services.Count > 1)
-			throw new ResolutionException($"Multiple registrations for {type}. Use ResolveAll to request all services.");
+			throw new ResolutionException($"Multiple registrations for {type}. Use ResolveAll to request all services.",
+				FailureReason.AmbiguousRegistration, type, dependencyPath: [type]);
 
 		service = services.Count == 0 ? default : services[0];
 		return services.Count != 0;

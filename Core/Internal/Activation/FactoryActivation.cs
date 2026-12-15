@@ -8,6 +8,5 @@ internal sealed class FactoryActivation(Func<IResolver, object> factory) : IActi
 	public IReadOnlyList<Type> DependencyTypes => Array.Empty<Type>();
 	public IActivation WithDependencies(Binding[] dependencies) => this;
 
-	public object Create(Container container) => Factory(container)
-		?? throw new ResolutionException($"Factory returned null: {container.FormatPath()}.");
+	public object Create(Container container) => Factory(container);
 }

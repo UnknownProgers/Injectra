@@ -138,10 +138,10 @@ public sealed partial class Container : IResolver, IDisposable
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(serviceType);
 		if (_bindings.TryGetValue(serviceType.TypeHandle, out var local) && local.Length == 1 && local[0].Prepared)
-			return local[0].Instance ?? ResolveBinding(local[0]);
+			return local[0].Instance ?? ResolveBinding(local[0], serviceType);
 
 		if (serviceType.ContainsGenericParameters)
-			throw new ResolutionException("An open generic type cannot be resolved directly.");
+			throw OpenGenericError(serviceType);
 
 		return ResolveInternal(serviceType);
 	}
@@ -161,14 +161,14 @@ public sealed partial class Container : IResolver, IDisposable
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(serviceType);
 		if (serviceType.ContainsGenericParameters)
-			throw new ResolutionException("An open generic type cannot be resolved directly.");
+			throw OpenGenericError(serviceType);
 
 		service = ResolveOptional(serviceType);
 		return service is not null;
 	}
 
 	private object ResolveInternal(Type serviceType) => ResolveOptional(serviceType)
-		?? throw new ResolutionException($"Service is not registered: {FormatPath(serviceType)}.");
+		?? throw MissingServiceError(serviceType);
 
 	private object? ResolveOptional(Type serviceType)
 	{
@@ -182,7 +182,7 @@ public sealed partial class Container : IResolver, IDisposable
 		if (ReferenceEquals(binding.Owner, this) && binding.Instance is { } instance)
 			return instance;
 
-		return ResolveBinding(binding);
+		return ResolveBinding(binding, serviceType);
 	}
 
 	/// <inheritdoc />
@@ -198,7 +198,7 @@ public sealed partial class Container : IResolver, IDisposable
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(serviceType);
 		if (serviceType.ContainsGenericParameters)
-			throw new ResolutionException("An open generic type cannot be resolved directly.");
+			throw OpenGenericError(serviceType);
 
 		return ResolveAllInternal<object>(serviceType);
 	}
@@ -215,7 +215,7 @@ public sealed partial class Container : IResolver, IDisposable
 			if (!bindings[i].Prepared)
 				_planner.Prepare(this, bindings[i]);
 
-			results[i] = (T)ResolveBinding(bindings[i]);
+			results[i] = (T)ResolveBinding(bindings[i], serviceType);
 		}
 		return results;
 	}
@@ -240,7 +240,7 @@ public sealed partial class Container : IResolver, IDisposable
 			if (!binding.Prepared)
 				_planner.Prepare(this, binding);
 
-			results[i] = (T)ResolveBinding(binding);
+			results[i] = (T)ResolveBinding(binding, typeof(T));
 		}
 
 		return results;
@@ -280,7 +280,8 @@ public sealed partial class Container : IResolver, IDisposable
 			return null;
 
 		if (bindings.Length != 1)
-			throw new ResolutionException($"Multiple registrations for {type}. Use ResolveAll to request all services.");
+			throw new ResolutionException($"Multiple registrations for {type}. Use ResolveAll to request all services.",
+				FailureReason.AmbiguousRegistration, type, containerName: Name, dependencyPath: CapturePath(type));
 
 		return bindings[0];
 	}
@@ -319,22 +320,22 @@ public sealed partial class Container : IResolver, IDisposable
 		return bindings;
 	}
 
-	internal object ResolveBinding(Binding binding)
+	internal object ResolveBinding(Binding binding, Type? serviceType = null)
 	{
 		ThrowIfDisposed();
 		if (!ReferenceEquals(binding.Owner, this))
-			return binding.Owner.ResolveBinding(binding);
+			return binding.Owner.ResolveBinding(binding, serviceType);
 
 		if (binding.Instance is { } instance)
 			return instance;
 
 		if (_path?.Contains(binding) == true)
-			throw new ResolutionException($"Circular dependency: {FormatPath(binding.ImplementationType)}.");
+			throw CycleError(binding, serviceType);
 
 		(_path ??= []).Add(binding);
 		try
 		{
-			instance = binding.RequiredActivation.Create(this);
+			instance = binding.RequiredActivation.Create(this) ?? throw NullFactoryError(binding, serviceType);
 			if (binding.Lifetime == Lifetime.Singleton)
 			{
 				_instances.TrackSingleton(instance, _parent);
@@ -466,13 +467,39 @@ public sealed partial class Container : IResolver, IDisposable
 				child.EnsureNotResolving();
 	}
 
-	internal string FormatPath(Type? requested = null)
+	private Type[] CapturePath(Type? requested = null)
 	{
-		if (_path is null)
-			return requested?.Name ?? string.Empty;
+		var path = _planner.ActiveTypes;
+		if (_path is { Count: > 0 })
+			path = _path.Select(binding => binding.ImplementationType).Concat(path);
+		return requested is null ? path.ToArray() : path.Append(requested).ToArray();
+	}
 
-		var names = _path.Select(binding => binding.ImplementationType.Name);
-		return string.Join(" -> ", requested is null ? names : names.Append(requested.Name));
+	private static string FormatPath(Type[] path) => string.Join(" -> ", path.Select(type => type.Name));
+
+	private ResolutionException MissingServiceError(Type type)
+	{
+		var path = CapturePath(type);
+		return new ResolutionException($"Service is not registered: {FormatPath(path)}.",
+			FailureReason.ServiceNotRegistered, type, containerName: Name, dependencyPath: path);
+	}
+
+	private ResolutionException OpenGenericError(Type type) =>
+		new("An open generic type cannot be resolved directly.", FailureReason.OpenGenericResolution, type,
+			containerName: Name, dependencyPath: CapturePath(type));
+
+	private ResolutionException CycleError(Binding binding, Type? serviceType)
+	{
+		var path = CapturePath(binding.ImplementationType);
+		return new ResolutionException($"Circular dependency: {FormatPath(path)}.",
+			FailureReason.CircularDependency, serviceType, binding.ImplementationType, Name, path);
+	}
+
+	private ResolutionException NullFactoryError(Binding binding, Type? serviceType)
+	{
+		var path = CapturePath();
+		return new ResolutionException($"Factory returned null: {FormatPath(path)}.",
+			FailureReason.FactoryReturnedNull, serviceType, binding.ImplementationType, Name, path);
 	}
 
 	private enum State : byte

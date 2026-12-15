@@ -25,7 +25,8 @@ public sealed partial class Container
 		}
 		catch (ArgumentException exception)
 		{
-			throw new ResolutionException($"Cannot close {definition.ImplementationType} for {contract}: {exception.Message}");
+			throw new ResolutionException($"Cannot close {definition.ImplementationType} for {contract}: {exception.Message}",
+				FailureReason.GenericConstraintViolation, contract, definition.ImplementationType, Name, CapturePath(contract), exception);
 		}
 
 		var key = (definition, implementation);
@@ -49,6 +50,9 @@ public sealed partial class Container
 	private struct DependencyPlanner
 	{
 		private List<Binding>? _preparing;
+
+		internal readonly IEnumerable<Type> ActiveTypes =>
+			_preparing?.Select(binding => binding.ImplementationType) ?? Enumerable.Empty<Type>();
 
 		internal readonly void CheckExpansionDepth()
 		{

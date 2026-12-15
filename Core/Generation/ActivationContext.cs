@@ -35,6 +35,6 @@ public readonly struct ActivationContext
 			return (T)instance;
 		}
 
-		return (T)_container.ResolveBinding(binding);
+		return (T)_container.ResolveBinding(binding, typeof(T));
 	}
 }
