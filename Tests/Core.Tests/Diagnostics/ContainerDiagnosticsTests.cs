@@ -316,6 +316,34 @@ public sealed class ContainerDiagnosticsTests
 	}
 
 	[Fact]
+	public void SubtreeSnapshotsPreserveInheritedGenericAliasesAndDependencySources()
+	{
+		var builder = new ContainerBuilder();
+		builder.Register(typeof(Repository<>), Lifetime.Transient).As(typeof(IRepository<>)).AsSelf();
+		using var root = builder.Build();
+		using var child = root.CreateChild(b => b.Register<RepositoryConsumer>(Lifetime.Transient));
+		child.Resolve<Repository<string>>();
+
+		var subtree = child.GetDiagnostics();
+		var parent = root.GetDiagnostics();
+		foreach (var snapshot in new[] { subtree, Assert.Single(parent.Children) })
+		{
+			var consumer = Assert.Single(snapshot.Registrations, entry => !entry.IsSpecialization);
+			var dependency = Assert.Single(consumer.Dependencies);
+			Assert.Equal(typeof(Repository<int>), dependency.ImplementationType);
+			Assert.Equal(parent.Id, dependency.DeclaringContainerId);
+			Assert.Equal(2, snapshot.Registrations.Count(entry => entry.IsSpecialization));
+			foreach (var entry in snapshot.Registrations.Where(entry => entry.IsSpecialization))
+			{
+				Assert.Equal(parent.Id, entry.DeclaringContainerId);
+				Assert.Null(entry.OwnerContainerId);
+				Assert.Contains(entry.ImplementationType, entry.Contracts);
+				Assert.Contains(entry.ImplementationType.GetInterfaces().Single(), entry.Contracts);
+			}
+		}
+	}
+
+	[Fact]
 	public void ClosedGenericDependenciesUseAlreadyPreparedSpecializations()
 	{
 		var builder = new ContainerBuilder();

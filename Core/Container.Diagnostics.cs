@@ -23,6 +23,7 @@ public sealed partial class Container
 	private sealed class DiagnosticCapture
 	{
 		private readonly Dictionary<Container, int> _ids = [];
+		private Dictionary<Binding, List<Type>>? _definitionContracts;
 
 		internal DiagnosticCapture(Container container)
 		{
@@ -51,8 +52,9 @@ public sealed partial class Container
 			if (container._closedGenerics is not null)
 				foreach (var (key, binding) in container._closedGenerics)
 				{
-					var definitionContracts = LocalContracts(key.Definition.Owner)[key.Definition];
-					var aliases = definitionContracts.Select(type => type.MakeGenericType(key.Implementation.GetGenericArguments())).ToList();
+					var definitionContracts = GetDefinitionContracts(key.Definition);
+					var arguments = key.Implementation.GetGenericArguments();
+					var aliases = definitionContracts.Select(type => type.MakeGenericType(arguments)).ToList();
 					registrations.Add(CaptureRegistration(container, binding, aliases, key.Definition.Owner, true));
 				}
 
@@ -82,7 +84,8 @@ public sealed partial class Container
 				ownership = InstanceOwnership.Consumer;
 			else if (owner is null)
 				ownership = InstanceOwnership.External;
-			var overrides = aliases.Where(type => HasAncestorContract(declaring, type)).OrderBy(type => type.FullName, StringComparer.Ordinal).ToArray();
+			var overrides = aliases.Where(type => declaring.FindParentBindings(type) is not null)
+				.OrderBy(type => type.FullName, StringComparer.Ordinal).ToArray();
 			var visited = new HashSet<(Binding, Container)> { (binding, context) };
 			return new RegistrationSnapshot(binding.ImplementationType,
 				Array.AsReadOnly(aliases.OrderBy(type => type.FullName, StringComparer.Ordinal).ToArray()),
@@ -114,19 +117,32 @@ public sealed partial class Container
 			}
 			return dependencies.AsReadOnly();
 		}
-	}
 
-	private static Dictionary<Binding, List<Type>> LocalContracts(Container container)
-	{
-		var result = new Dictionary<Binding, List<Type>>();
-		foreach (var (handle, bindings) in container._bindings)
-			foreach (var binding in bindings)
-			{
-				if (!result.TryGetValue(binding, out var aliases))
-					result.Add(binding, aliases = []);
-				aliases.Add(Type.GetTypeFromHandle(handle)!);
-			}
-		return result;
+		private List<Type> GetDefinitionContracts(Binding definition)
+		{
+			if (_definitionContracts is not null && _definitionContracts.TryGetValue(definition, out var aliases))
+				return aliases;
+
+			// A subtree snapshot can reference a generic definition declared above its root.
+			return LocalContracts(definition.Owner)[definition];
+		}
+
+		private Dictionary<Binding, List<Type>> LocalContracts(Container container)
+		{
+			var result = new Dictionary<Binding, List<Type>>();
+			foreach (var (handle, bindings) in container._bindings)
+				foreach (var binding in bindings)
+				{
+					if (!result.TryGetValue(binding, out var aliases))
+					{
+						result.Add(binding, aliases = []);
+						if (binding.ImplementationType.IsGenericTypeDefinition)
+							(_definitionContracts ??= []).Add(binding, aliases);
+					}
+					aliases.Add(Type.GetTypeFromHandle(handle)!);
+				}
+			return result;
+		}
 	}
 
 	private static (Container? Source, Binding[]? Bindings) InspectContract(Container context, Type type)
@@ -140,23 +156,16 @@ public sealed partial class Container
 			if (bindings is null)
 				continue;
 
-			if (type.IsConstructedGenericType && bindings.Length == 1 && bindings[0].ImplementationType.IsGenericTypeDefinition)
-			{
-				var definition = bindings[0];
-				var owner = definition.Lifetime == Lifetime.Singleton ? definition.Owner : context;
-				if (owner._closedGenerics is not null)
-					foreach (var (key, closed) in owner._closedGenerics)
-						if (ReferenceEquals(key.Definition, definition)
-							&& key.Implementation.GetGenericArguments().SequenceEqual(type.GetGenericArguments()))
-							return (current, [closed]);
-			}
+			// Preparation caches closed dependencies in the requesting context, including inherited singletons.
+			if (type.IsConstructedGenericType && bindings.Length == 1 && bindings[0].ImplementationType.IsGenericTypeDefinition &&
+			    context._lookupCache is not null &&
+			    context._lookupCache.TryGetValue(type.TypeHandle, out var prepared))
+				return (current, prepared);
+
 			return (current, bindings);
 		}
 		return (null, null);
 	}
-
-	private static bool HasAncestorContract(Container container, Type type) =>
-		container._parent is not null && InspectContract(container._parent, type).Bindings is not null;
 
 	private static ActivationKind CreationKind(Binding binding) => binding.Activation switch
 	{
