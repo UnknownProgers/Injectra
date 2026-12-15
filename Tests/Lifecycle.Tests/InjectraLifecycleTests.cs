@@ -6,6 +6,25 @@ namespace Injectra.Lifecycle.Tests;
 public sealed class InjectraLifecycleTests
 {
 	[Fact]
+	public void IsInitializedTracksTheManagerUntilRootDisposal()
+	{
+		InjectraLifecycle lifecycle;
+		var participant = new Participant();
+		using (var setup = new LifecycleSetup([participant]))
+		{
+			lifecycle = setup.Lifecycle;
+			participant.Initializing = () => Assert.False(lifecycle.IsInitialized);
+			participant.Ticking = () => Assert.True(lifecycle.IsInitialized);
+
+			Assert.False(lifecycle.IsInitialized);
+			lifecycle.Initialize();
+			Assert.True(lifecycle.IsInitialized);
+			lifecycle.Tick(0.1);
+		}
+		Assert.False(lifecycle.IsInitialized);
+	}
+
+	[Fact]
 	public void InitializationIsExplicitAndRunsOnce()
 	{
 		var participant = new Participant();
@@ -62,6 +81,7 @@ public sealed class InjectraLifecycleTests
 		using var setup = new LifecycleSetup([participant]);
 		var lifecycle = setup.Lifecycle;
 		Assert.Same(expected, Assert.Throws<ApplicationException>(() => lifecycle.Initialize()));
+		Assert.False(lifecycle.IsInitialized);
 		Assert.Throws<InvalidOperationException>(() => lifecycle.Initialize());
 		Assert.Throws<InvalidOperationException>(() => lifecycle.Tick(0.1));
 		Assert.Equal(0, participant.Disposals);
@@ -76,6 +96,7 @@ public sealed class InjectraLifecycleTests
 		var lifecycle = setup.Lifecycle;
 		lifecycle.Initialize();
 		Assert.Same(expected, Assert.Throws<ApplicationException>(() => lifecycle.Tick(0.1)));
+		Assert.True(lifecycle.IsInitialized);
 		participant.Ticking = null;
 		lifecycle.Tick(0.2);
 		Assert.Equal(1, participant.Frames);

@@ -31,13 +31,13 @@ Use containers on the main thread. The [Godot addon](https://github.com/UnknownP
 
 ## Quick start
 
-Create a .NET 10 console project. The command below targets the **0.9.0-alpha.1** preview once published.
+Create a .NET 10 console project. The command below targets the **0.9.1-alpha.1** preview once published.
 Check [NuGet](https://www.nuget.org/packages/Injectra/) for available versions.
 
 ```sh
 dotnet new console -n CoinGame -f net10.0
 cd CoinGame
-dotnet add package Injectra --version 0.9.0-alpha.1
+dotnet add package Injectra --version 0.9.1-alpha.1
 ```
 
 Replace `Program.cs` with this complete example and run `dotnet run`.
@@ -231,6 +231,10 @@ public sealed class LevelClock : IInitializable, IFrameTickable
 
 The output is `Level started`, `Frame 1`, then `Frame 2`. Call `UseLifecycle()` once on the root.
 The manager is created during the build. Call `Initialize()` explicitly after building.
+
+If your engine starts sending frames before startup finishes, check `loop.IsInitialized` before calling
+`Tick` or `Dispatch`. It stays false until the initial participants finish successfully and returns to false
+on disposal. It stays true during callbacks, so the usual rule against recursive dispatch still applies.
 
 Only exposed contracts receive callbacks. A class that implements `IFrameTickable` must also expose it
 through `.As<IFrameTickable>()` or `.AsImplementedInterfaces()`. Use singletons or existing instances.

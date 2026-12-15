@@ -20,6 +20,10 @@ public sealed class InjectraLifecycle : IDisposable
 	private bool _running;
 	private bool _hasStoppedDispatchers;
 
+	/// <summary>Gets whether initial participant initialization succeeded and the manager has not been disposed.</summary>
+	/// <remarks>Remains true during dispatch. Recursive dispatch is still prohibited.</remarks>
+	public bool IsInitialized => _state == State.Ready;
+
 	internal InjectraLifecycle(Container source)
 	{
 		if (!source.IsRoot)
