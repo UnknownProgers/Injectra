@@ -166,6 +166,26 @@ public sealed class DisposalTests
 	}
 
 	[Fact]
+	public void RepeatedDisposalDuringAndAfterFailedCleanupIsIgnored()
+	{
+		var builder = new ContainerBuilder();
+		builder.Register<Resource>(resolver => new Resource(() =>
+		{
+			var owner = (Container)resolver;
+			owner.Dispose();
+			Assert.Throws<ObjectDisposedException>(() => owner.CreateChild());
+			throw new ApplicationException();
+		}), Lifetime.Singleton);
+		var container = builder.Build();
+		var resource = container.Resolve<Resource>();
+		var error = Assert.Throws<AggregateException>(() => container.Dispose());
+		Assert.IsType<ApplicationException>(Assert.Single(error.InnerExceptions));
+		container.Dispose();
+		Assert.Equal(1, resource.DisposeCalls);
+		Assert.Throws<ObjectDisposedException>(() => container.Resolve<Resource>());
+	}
+
+	[Fact]
 	public void ResolveDuringCleanupIsRejectedButOtherCleanupContinues()
 	{
 		var builder = new ContainerBuilder();

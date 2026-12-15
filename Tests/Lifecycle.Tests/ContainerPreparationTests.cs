@@ -95,6 +95,21 @@ public sealed class ContainerPreparationTests
 	}
 
 	[Fact]
+	public void ChildDisposedDuringPreparationCannotJoinLifecycle()
+	{
+		using var root = new ContainerBuilder().UseLifecycle().Build();
+		var lifecycle = root.Resolve<InjectraLifecycle>();
+		lifecycle.Initialize();
+		var participant = new Participant("child", []);
+		Assert.Throws<ObjectDisposedException>(() => root.CreateChild(
+			b => b.RegisterInstance(participant).AsImplementedInterfaces().OwnedByContainer(), child => child.Dispose()));
+		lifecycle.Tick(0.1);
+		Assert.Empty(root.GetDiagnostics().Children);
+		Assert.Equal(0, participant.Initializations);
+		Assert.Equal(1, participant.Disposals);
+	}
+
+	[Fact]
 	public void RootPreparationFailureConsumesBuilderAndDisposesItsServices()
 	{
 		var participant = new Participant("root", []);

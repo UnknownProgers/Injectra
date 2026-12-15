@@ -21,11 +21,11 @@ public sealed partial class Container : IResolver, IDisposable
 	private Dictionary<RuntimeTypeHandle, Binding[]>? _lookupCache;
 
 	private Dictionary<(Binding Definition, Type Implementation), Binding>? _closedGenerics;
-	private bool _disposed;
+	private State _state = State.Preparing;
 	private int _activeOperations;
 	internal bool IsRoot => _parent is null;
-	internal bool IsDisposed => _disposed;
-	internal bool IsPrepared { get; private set; }
+	internal bool IsDisposed => _state is State.Disposing or State.Disposed;
+	internal bool IsPrepared => _state == State.Active;
 	internal IReadOnlyList<Container> Children => _children is null ? Array.Empty<Container>() : _children;
 	internal Action<Container>? ChildBuilt { get; set; }
 	internal Action? Closing { get; set; }
@@ -103,7 +103,10 @@ public sealed partial class Container : IResolver, IDisposable
 	internal void CompletePreparation()
 	{
 		ThrowIfDisposed();
-		IsPrepared = true;
+		if (_state != State.Preparing)
+			throw new InvalidOperationException("Container preparation has already completed.");
+
+		_state = State.Active;
 		if (ChildBuilt is null || _children is null)
 			return;
 		for (var i = 0; i < _children.Count; i++)
@@ -315,7 +318,7 @@ public sealed partial class Container : IResolver, IDisposable
 		(_children ??= []).Add(child);
 	}
 
-	internal void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
+	internal void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(IsDisposed, this);
 
 	private void NotifyClosing()
 	{
@@ -336,11 +339,11 @@ public sealed partial class Container : IResolver, IDisposable
 	/// </remarks>
 	public void Dispose()
 	{
-		if (_disposed)
+		if (IsDisposed)
 			return;
 
 		EnsureNotResolving();
-		_disposed = true;
+		_state = State.Disposing;
 		NotifyClosing();
 		List<Exception>? errors = null;
 		// Detach the list so a closing child cannot remove entries during iteration.
@@ -356,6 +359,7 @@ public sealed partial class Container : IResolver, IDisposable
 		_parent = null;
 		ChildBuilt = null;
 		Closing = null;
+		_state = State.Disposed;
 
 		if (errors is not null)
 			throw new AggregateException(errors);
@@ -396,5 +400,13 @@ public sealed partial class Container : IResolver, IDisposable
 
 		var names = _path.Select(binding => binding.ImplementationType.Name);
 		return string.Join(" -> ", requested is null ? names : names.Append(requested.Name));
+	}
+
+	private enum State : byte
+	{
+		Preparing,
+		Active,
+		Disposing,
+		Disposed
 	}
 }
