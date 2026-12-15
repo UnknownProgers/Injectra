@@ -358,6 +358,27 @@ public sealed class ContainerDiagnosticsTests
 	}
 
 	[Fact]
+	public void FailedSingletonFactoryKeepsItsActivationAndCanBeRetriedThroughAnAlias()
+	{
+		var calls = 0;
+		var builder = new ContainerBuilder();
+		builder.Register<Clock>(_ => ++calls == 1 ? throw new ApplicationException() : new Clock(), Lifetime.Singleton)
+			.AsSelf().As<IClock>();
+		using var container = builder.Build();
+
+		Assert.Throws<ApplicationException>(() => container.Resolve<IClock>());
+		var failed = Assert.Single(container.GetDiagnostics().Registrations);
+		Assert.False(failed.IsCreated);
+		Assert.Equal(ActivationKind.Factory, failed.Activation);
+
+		Assert.Same(container.Resolve<Clock>(), container.Resolve<IClock>());
+		var created = Assert.Single(container.GetDiagnostics().Registrations);
+		Assert.True(created.IsCreated);
+		Assert.Equal(ActivationKind.Factory, created.Activation);
+		Assert.Equal(2, calls);
+	}
+
+	[Fact]
 	public void FactoryReturningExternalInstanceDoesNotReportContainerOwnership()
 	{
 		var instance = new ExternalService();

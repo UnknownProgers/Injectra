@@ -1,4 +1,4 @@
-using Injectra.Internal.Activation;
+using Injectra.Internal.Registration;
 using Injectra.Internal.Resolution;
 
 namespace Injectra;
@@ -116,25 +116,30 @@ public sealed class ContainerBuilder
 		return BuildCore(prepare);
 	}
 
+	private Registration[] SnapshotRegistrations(Container container)
+	{
+		if (_registrations is null)
+			return [];
+
+		var registrations = new Registration[_registrations.Count];
+		for (var i = 0; i < registrations.Length; i++)
+			registrations[i] = _registrations[i].Snapshot(container);
+
+		return registrations;
+	}
+
 	private Container BuildCore(Action<Container>? prepare)
 	{
 		EnsureMutable();
 		_parent?.ThrowIfDisposed();
-		var registrations = _registrations?.Select(draft => draft.Snapshot()).ToArray() ?? [];
 		var bindings = new Dictionary<RuntimeTypeHandle, Binding[]>();
 		var container = new Container(bindings, _parent, _name);
+		var registrations = SnapshotRegistrations(container);
 		List<Binding>? eager = null;
 		Dictionary<RuntimeTypeHandle, List<Binding>>? multiple = null;
 		foreach (var registration in registrations)
 		{
-			var binding = new Binding(registration.ImplementationType, registration.Lifetime, registration.Instance) { Owner = container };
-			if (registration.Instance is null)
-			{
-				binding.Activation = registration.Factory is { } factory
-					? new FactoryActivation(factory)
-					: registration.Activation!;
-			}
-
+			var binding = registration.Binding;
 			if (registration.NonLazy)
 				(eager ??= []).Add(binding);
 
@@ -175,7 +180,7 @@ public sealed class ContainerBuilder
 			container.PrepareBindings();
 
 		foreach (var registration in registrations)
-			if (registration.Instance is { } instance)
+			if (registration.Binding.Instance is { } instance)
 				container.RegisterInstance(instance, registration.OwnsInstance);
 
 		_parent?.AttachChild(container);

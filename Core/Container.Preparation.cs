@@ -33,11 +33,7 @@ public sealed partial class Container
 			return existing;
 
 		_planner.CheckExpansionDepth();
-		var closed = new Binding(implementation, definition.Lifetime)
-		{
-			Owner = this,
-			Activation = ConstructorActivation.ForType(implementation)
-		};
+		var closed = new Binding(this, implementation, definition.Lifetime, ConstructorActivation.ForType(implementation));
 		return _planner.PrepareCached(_closedGenerics ??= [], key, closed);
 	}
 
@@ -46,11 +42,7 @@ public sealed partial class Container
 		if (_inheritedBindings is not null && _inheritedBindings.TryGetValue(source, out var existing))
 			return existing;
 
-		var inherited = new Binding(source.ImplementationType, Lifetime.Transient)
-		{
-			Owner = this,
-			Activation = source.Activation
-		};
+		var inherited = new Binding(this, source.ImplementationType, Lifetime.Transient, source.RequiredActivation);
 		return _planner.PrepareCached(_inheritedBindings ??= [], source, inherited);
 	}
 
@@ -89,16 +81,10 @@ public sealed partial class Container
 			if (_preparing?.Contains(binding) == true)
 				throw new RegistrationException($"Circular dependency: {PreparationPath(binding.ImplementationType)}.");
 
-			if (binding.Instance is not null)
-			{
-				binding.Prepared = true;
-				return;
-			}
-
 			(_preparing ??= []).Add(binding);
 			try
 			{
-				var types = binding.Activation.DependencyTypes;
+				var types = binding.RequiredActivation.DependencyTypes;
 				var dependencies = new Binding[types.Count];
 				for (var i = 0; i < types.Count; i++)
 				{
@@ -112,8 +98,7 @@ public sealed partial class Container
 					Prepare(context, dependency);
 					dependencies[i] = dependency;
 				}
-				binding.Activation = binding.Activation.WithDependencies(dependencies);
-				binding.Prepared = true;
+				binding.Prepare(dependencies);
 			}
 			finally
 			{

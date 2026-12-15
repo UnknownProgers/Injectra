@@ -14,7 +14,7 @@ public sealed partial class Container : IResolver, IDisposable
 	private DependencyPlanner _planner;
 	private Binding[]? _resolverBindings;
 	private Binding[] ResolverBindings => _resolverBindings ??=
-		[new Binding(typeof(IResolver), Lifetime.Singleton, this) { Owner = this, Prepared = true }];
+		[new Binding(this, typeof(IResolver), this)];
 	// Canonical inherited binding -> child plan. Aliases share a single plan.
 	private Dictionary<Binding, Binding>? _inheritedBindings;
 	// Inherited and closed generic contracts requested by this container.
@@ -293,11 +293,11 @@ public sealed partial class Container : IResolver, IDisposable
 		(_path ??= []).Add(binding);
 		try
 		{
-			instance = binding.Activation.Create(this);
+			instance = binding.RequiredActivation.Create(this);
 			if (binding.Lifetime == Lifetime.Singleton)
 			{
 				_instances.TrackSingleton(instance, _parent);
-				binding.Instance = instance;
+				binding.CacheSingleton(instance);
 			}
 			return instance;
 		}

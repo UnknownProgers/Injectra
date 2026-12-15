@@ -1,5 +1,6 @@
 using Injectra.Internal.Activation;
 using Injectra.Internal.Registration;
+using Injectra.Internal.Resolution;
 
 namespace Injectra;
 
@@ -128,20 +129,14 @@ public sealed class RegistrationBuilder
 		_contracts.Add(contract);
 	}
 
-	internal Registration Snapshot()
+	internal Registration Snapshot(Container owner)
 	{
-		var activation = _factory is null && _instance is null
-			? ConstructorActivation.ForType(_implementationType)
-			: null;
+		var binding = _instance is not null
+			? new Binding(owner, _implementationType, _instance)
+			: new Binding(owner, _implementationType, _lifetime,
+				_factory is null ? ConstructorActivation.ForType(_implementationType) : new FactoryActivation(_factory));
 
-		return new Registration(_implementationType,
-			_lifetime,
-			_contracts.Count == 0 ? [_implementationType] : _contracts.ToArray(),
-			activation,
-			_factory,
-			_instance,
-			_ownsInstance,
-			_nonLazy);
+		return new Registration(binding, _contracts.Count == 0 ? [_implementationType] : _contracts.ToArray(), _ownsInstance, _nonLazy);
 	}
 
 	internal void Complete()
