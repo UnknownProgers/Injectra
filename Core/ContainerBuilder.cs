@@ -124,6 +124,7 @@ public sealed class ContainerBuilder
 		var bindings = new Dictionary<RuntimeTypeHandle, Binding[]>();
 		var container = new Container(bindings, _parent, _name);
 		List<Binding>? eager = null;
+		Dictionary<RuntimeTypeHandle, List<Binding>>? multiple = null;
 		foreach (var registration in registrations)
 		{
 			var binding = new Binding(registration.ImplementationType, registration.Lifetime, registration.Instance) { Owner = container };
@@ -140,18 +141,35 @@ public sealed class ContainerBuilder
 			var registered = new[] { binding };
 			foreach (var contract in registration.Contracts)
 			{
-				if (contract.TypeHandle.Equals(typeof(IResolver).TypeHandle))
+				var handle = contract.TypeHandle;
+				if (handle.Equals(typeof(IResolver).TypeHandle))
 					throw new RegistrationException("IResolver is reserved for the current container.");
 
-				if (bindings.TryAdd(contract.TypeHandle, registered))
+				if (bindings.TryAdd(handle, registered))
 					continue;
 
 				if (!contract.IsInterface)
 					throw new RegistrationException($"Service {contract} is already registered.");
 
-				bindings[contract.TypeHandle] = [.. bindings[contract.TypeHandle], binding];
+				// Small groups cost less to copy than to index in a second dictionary.
+				var existing = bindings[handle];
+				if (existing.Length < 8)
+				{
+					bindings[handle] = [.. existing, binding];
+					continue;
+				}
+
+				multiple ??= [];
+				if (!multiple.TryGetValue(handle, out var group))
+					multiple.Add(handle, group = [.. existing]);
+
+				group.Add(binding);
 			}
 		}
+
+		if (multiple is not null)
+			foreach (var (handle, group) in multiple)
+				bindings[handle] = group.ToArray();
 
 		container.PrepareBindings();
 		foreach (var registration in registrations)

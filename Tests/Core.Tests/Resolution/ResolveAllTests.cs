@@ -5,6 +5,28 @@ namespace Injectra.Core.Tests.Resolution;
 public sealed class ResolveAllTests
 {
 	[Fact]
+	public void MultipleInterfaceGroupsKeepTheirOwnMembersAndShareSingletonAliases()
+	{
+		var builder = new ContainerBuilder();
+		builder.Register<Token>(Lifetime.Singleton);
+		builder.Register<Service>(Lifetime.Singleton).AsSelf().As<IService>().As<ITag>();
+		builder.Register<Tag>(Lifetime.Singleton).As<ITag>();
+		for (var i = 0; i < 128; i++)
+			builder.Register<Service>(Lifetime.Singleton).As<IService>();
+
+		using var container = builder.Build();
+		var shared = container.Resolve<Service>();
+		var services = container.ResolveAll<IService>();
+		Assert.Equal(129, services.Count);
+		Assert.Distinct(services);
+		Assert.Contains(shared, services);
+		var tags = container.ResolveAll<ITag>();
+		Assert.Equal(2, tags.Count);
+		Assert.Contains(shared, tags);
+		Assert.Contains(tags, tag => tag is Tag);
+	}
+
+	[Fact]
 	public void EveryRegistrationKeepsItsLifetimeAndSingletonAliases()
 	{
 		var builder = new ContainerBuilder();
@@ -119,7 +141,9 @@ public sealed class ResolveAllTests
 	{
 		Token Token { get; }
 	}
-	public sealed class Service(Token token) : IService
+	public interface ITag;
+	public sealed class Tag : ITag;
+	public sealed class Service(Token token) : IService, ITag
 	{
 		public Token Token { get; } = token;
 	}
