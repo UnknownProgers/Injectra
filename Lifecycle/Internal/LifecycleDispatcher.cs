@@ -6,11 +6,7 @@ internal sealed class LifecycleDispatcher(Container container, InjectraLifecycle
 	private Dictionary<RuntimeTypeHandle, IPhase>? _phases;
 	internal bool IsStopped => _container is null;
 
-	internal void AddPhase(RuntimeTypeHandle type, IPhase? phase)
-	{
-		if (phase is not null)
-			(_phases ??= []).Add(type, phase);
-	}
+	internal void AddPhase(RuntimeTypeHandle type, IPhase phase) => (_phases ??= []).Add(type, phase);
 
 	internal void Initialize() => Dispatch<IInitializable, byte>(0);
 

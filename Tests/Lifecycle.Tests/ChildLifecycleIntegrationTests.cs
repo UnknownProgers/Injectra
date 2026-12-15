@@ -36,6 +36,35 @@ public sealed class ChildLifecycleIntegrationTests
 	}
 
 	[Fact]
+	public void SparsePhasesTrackOnlyTheirOwnBranchesAcrossDisposalAndReattachment()
+	{
+		var builder = new ContainerBuilder().UseLifecycle(manager =>
+			manager.RegisterPhase<IPhysics, double>(static (participant, dt) => participant.Physics(dt)));
+		using var root = builder.Build();
+		var lifecycle = root.Resolve<InjectraLifecycle>();
+		var frame = new State();
+		var physics = new State();
+		using var empty = root.CreateChild();
+		using var level = empty.CreateChild(b => b.RegisterInstance<IFrameTickable>(new FrameOnly(frame)));
+		using var sibling = root.CreateChild(b => b.RegisterInstance<IPhysics>(new PhysicsOnly(physics)));
+		lifecycle.Initialize();
+		lifecycle.Tick(0.1);
+		lifecycle.Dispatch<IPhysics, double>(0.02);
+		Assert.Equal(1, frame.Ticks);
+		Assert.Equal(1, physics.PhysicsCalls);
+
+		empty.Dispose();
+		lifecycle.Tick(0.1);
+		lifecycle.Dispatch<IPhysics, double>(0.02);
+		Assert.Equal(1, frame.Ticks);
+		Assert.Equal(2, physics.PhysicsCalls);
+
+		using var next = sibling.CreateChild(b => b.RegisterInstance<IFrameTickable>(new FrameOnly(frame)));
+		lifecycle.Tick(0.1);
+		Assert.Equal(2, frame.Ticks);
+	}
+
+	[Fact]
 	public void GrandchildrenParticipateInCustomPhasesWithoutRepeatedSetup()
 	{
 		var state = new State();

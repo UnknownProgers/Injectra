@@ -13,7 +13,7 @@ public sealed class InjectraLifecycle : IDisposable
 	private Container? _source;
 	private readonly LifecycleDispatcher _root;
 	private readonly List<LifecycleDispatcher> _dispatchers = [];
-	private readonly Dictionary<RuntimeTypeHandle, (Type Argument, Func<Container, IPhase?> Create)> _phases = [];
+	private readonly Dictionary<RuntimeTypeHandle, PhaseRegistration> _phases = [];
 	private readonly Queue<Container> _pendingChildren = [];
 	private State _state;
 	private bool _sealed;
@@ -83,7 +83,7 @@ public sealed class InjectraLifecycle : IDisposable
 		try
 		{
 			foreach (var (type, phase) in _phases)
-				dispatcher.AddPhase(type, phase.Create(child));
+				phase.Attach(type, child, dispatcher);
 
 			child.Closing = dispatcher.Dispose;
 			child.ChildBuilt = ChildBuilt;
@@ -131,6 +131,8 @@ public sealed class InjectraLifecycle : IDisposable
 		if (_hasStoppedDispatchers)
 		{
 			_dispatchers.RemoveAll(static dispatcher => dispatcher.IsStopped);
+			foreach (var phase in _phases.Values)
+				phase.RemoveStopped();
 			_hasStoppedDispatchers = false;
 		}
 
@@ -163,8 +165,9 @@ public sealed class InjectraLifecycle : IDisposable
 			return new Phase<TPhase, TArgument>(participants, invoke, attached);
 		}
 
-		_root.AddPhase(type, Create(_source!));
-		_phases.Add(type, (typeof(TArgument), Create));
+		var registration = new PhaseRegistration(typeof(TArgument), Create);
+		registration.Attach(type, _source!, _root);
+		_phases.Add(type, registration);
 	}
 
 	/// <summary>Registers a custom phase and prepares its local root participants.</summary>
@@ -217,8 +220,7 @@ public sealed class InjectraLifecycle : IDisposable
 		{
 			try
 			{
-				foreach (var dispatcher in _dispatchers)
-					dispatcher.Initialize();
+				_phases[typeof(IInitializable).TypeHandle].Dispatch<IInitializable, byte>(0);
 
 				_state = State.Ready;
 			}
@@ -244,7 +246,7 @@ public sealed class InjectraLifecycle : IDisposable
 	/// <remarks>Participant exceptions stop this dispatch. Later dispatches remain allowed.</remarks>
 	public void Tick(double deltaTime) => Dispatch<IFrameTickable, double>(deltaTime);
 
-	/// <summary>Invokes a registered phase through every active local dispatcher.</summary>
+	/// <summary>Invokes a registered phase through its participating dispatchers.</summary>
 	/// <typeparam name="TPhase">The registered participant interface.</typeparam>
 	/// <typeparam name="TArgument">The argument type used when the phase was registered.</typeparam>
 	/// <param name="argument">The value passed to each participant.</param>
@@ -271,8 +273,7 @@ public sealed class InjectraLifecycle : IDisposable
 		{
 			try
 			{
-				foreach (var dispatcher in _dispatchers)
-					dispatcher.Dispatch<TPhase, TArgument>(argument);
+				phase.Dispatch<TPhase, TArgument>(argument);
 			}
 			catch (Exception error)
 			{
@@ -312,6 +313,33 @@ public sealed class InjectraLifecycle : IDisposable
 	{
 		ObjectDisposedException.ThrowIf(_state == State.Disposed, this);
 		_source!.ThrowIfDisposed();
+	}
+
+	private sealed class PhaseRegistration(Type argumentType, Func<Container, IPhase?> create)
+	{
+		private List<LifecycleDispatcher>? _dispatchers;
+		internal Type Argument { get; } = argumentType;
+
+		internal void Attach(RuntimeTypeHandle type, Container container, LifecycleDispatcher dispatcher)
+		{
+			var phase = create(container);
+			if (phase is null)
+				return;
+
+			dispatcher.AddPhase(type, phase);
+			(_dispatchers ??= []).Add(dispatcher);
+		}
+
+		internal void Dispatch<TPhase, TArgument>(TArgument argument) where TPhase : class
+		{
+			if (_dispatchers is null)
+				return;
+
+			foreach (var dispatcher in _dispatchers)
+				dispatcher.Dispatch<TPhase, TArgument>(argument);
+		}
+
+		internal void RemoveStopped() => _dispatchers?.RemoveAll(static dispatcher => dispatcher.IsStopped);
 	}
 
 	private enum State
