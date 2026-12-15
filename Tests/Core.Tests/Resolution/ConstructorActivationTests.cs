@@ -30,6 +30,24 @@ public sealed class ConstructorActivationTests
 	}
 
 	[Theory]
+	[InlineData(typeof(One))]
+	[InlineData(typeof(Five))]
+	public void InheritedConstructorsKeepSeparateBindingsForEachChild(Type implementation)
+	{
+		var builder = new ContainerBuilder();
+		builder.RegisterInstance(new Dependency(0));
+		builder.Register(implementation, Lifetime.Transient).As<IArguments>();
+		using var root = builder.Build();
+		using var first = root.CreateChild(b => b.RegisterInstance(new Dependency(1)));
+		using var second = root.CreateChild(b => b.RegisterInstance(new Dependency(2)));
+
+		Assert.All(first.Resolve<IArguments>().Arguments, item => Assert.Equal(1, item.Sequence));
+		Assert.All(second.Resolve<IArguments>().Arguments, item => Assert.Equal(2, item.Sequence));
+		Assert.All(root.Resolve<IArguments>().Arguments, item => Assert.Equal(0, item.Sequence));
+		Assert.All(first.Resolve<IArguments>().Arguments, item => Assert.Equal(1, item.Sequence));
+	}
+
+	[Theory]
 	[InlineData(typeof(ThrowsOne))]
 	[InlineData(typeof(ThrowsFive))]
 	public void UserThrownTargetInvocationExceptionIsNotUnwrappedAndCanBeRetried(Type implementation)

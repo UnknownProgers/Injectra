@@ -4,7 +4,11 @@ using Injectra.Internal.Resolution;
 
 namespace Injectra.Internal.Activation;
 
-internal sealed class ConstructorActivation(ConstructorInfo constructor, Binding[] dependencies, ConstructorInvoker? invoker = null) : IActivation
+internal sealed class ConstructorActivation(
+	ConstructorInfo constructor,
+	IReadOnlyList<Type> dependencyTypes,
+	Binding[] dependencies,
+	ConstructorInvoker? invoker = null) : IActivation
 {
 	internal static IActivation ForType(Type type)
 	{
@@ -18,16 +22,16 @@ internal sealed class ConstructorActivation(ConstructorInfo constructor, Binding
 		if (constructors.Length != 1)
 			throw new RegistrationException($"{type} must have exactly one public constructor.");
 
-		return new ConstructorActivation(constructors[0], []);
+		var constructor = constructors[0];
+		var parameters = constructor.GetParameters();
+		var types = parameters.Length == 0 ? Type.EmptyTypes : Array.ConvertAll(parameters, static parameter => parameter.ParameterType);
+		return new ConstructorActivation(constructor, types, []);
 	}
 
-	private ConstructorInfo Constructor { get; } = constructor;
-	public IReadOnlyList<Type> DependencyTypes { get; } = constructor
-		.GetParameters()
-		.Select(parameter => parameter.ParameterType)
-		.ToArray();
+	public IReadOnlyList<Type> DependencyTypes { get; } = dependencyTypes;
 
-	public IActivation WithDependencies(Binding[] bindings) => new ConstructorActivation(Constructor, bindings, invoker ?? ConstructorInvoker.Create(Constructor));
+	public IActivation WithDependencies(Binding[] bindings) =>
+		new ConstructorActivation(constructor, DependencyTypes, bindings, invoker ?? ConstructorInvoker.Create(constructor));
 
 	public object Create(Container container)
 	{
