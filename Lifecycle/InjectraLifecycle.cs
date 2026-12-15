@@ -18,6 +18,7 @@ public sealed class InjectraLifecycle : IDisposable
 	private State _state;
 	private bool _sealed;
 	private bool _running;
+	private bool _hasStoppedDispatchers;
 
 	internal InjectraLifecycle(Container source)
 	{
@@ -25,7 +26,7 @@ public sealed class InjectraLifecycle : IDisposable
 			throw new InvalidOperationException("UseLifecycle supports root builders only.");
 
 		_source = source;
-		_root = new LifecycleDispatcher(source);
+		_root = new LifecycleDispatcher(source, this);
 		_dispatchers.Add(_root);
 		AddPhase<IInitializable, byte>(static (participant, _) => participant.Initialize());
 		AddPhase<IFrameTickable, double>(static (participant, deltaTime) => participant.FrameTick(deltaTime));
@@ -78,17 +79,11 @@ public sealed class InjectraLifecycle : IDisposable
 		if (child.IsDisposed || child.Closing is not null)
 			return;
 
-		var dispatcher = new LifecycleDispatcher(child);
+		var dispatcher = new LifecycleDispatcher(child, this);
 		try
 		{
 			foreach (var (type, phase) in _phases)
 				dispatcher.AddPhase(type, phase.Create(child));
-
-			if (dispatcher.HasParticipants)
-			{
-				foreach (var existing in _dispatchers)
-					dispatcher.ValidateAgainst(existing);
-			}
 
 			child.Closing = dispatcher.Dispose;
 			child.ChildBuilt = ChildBuilt;
@@ -105,6 +100,8 @@ public sealed class InjectraLifecycle : IDisposable
 			throw;
 		}
 	}
+
+	internal void DispatcherStopped() => _hasStoppedDispatchers = true;
 
 	private void DrainChildren(Exception? callbackError = null)
 	{
@@ -131,7 +128,11 @@ public sealed class InjectraLifecycle : IDisposable
 				}
 			}
 		}
-		_dispatchers.RemoveAll(static dispatcher => dispatcher.IsStopped);
+		if (_hasStoppedDispatchers)
+		{
+			_dispatchers.RemoveAll(static dispatcher => dispatcher.IsStopped);
+			_hasStoppedDispatchers = false;
+		}
 
 		if (errors is not null)
 		{
@@ -151,8 +152,19 @@ public sealed class InjectraLifecycle : IDisposable
 	private void AddPhase<TPhase, TArgument>(Action<TPhase, TArgument> invoke) where TPhase : class
 	{
 		var type = typeof(TPhase).TypeHandle;
-		_root.AddPhase(type, Phase<TPhase, TArgument>.Create(_source!, invoke));
-		_phases.Add(type, (typeof(TArgument), container => Phase<TPhase, TArgument>.Create(container, invoke)));
+		HashSet<TPhase>? attached = null;
+		IPhase? Create(Container container)
+		{
+			var participants = container.ResolveLocalSingletons<TPhase>();
+			if (participants.Length == 0)
+				return null;
+
+			attached ??= new HashSet<TPhase>(ReferenceEqualityComparer.Instance);
+			return new Phase<TPhase, TArgument>(participants, invoke, attached);
+		}
+
+		_root.AddPhase(type, Create(_source!));
+		_phases.Add(type, (typeof(TArgument), Create));
 	}
 
 	/// <summary>Registers a custom phase and prepares its local root participants.</summary>

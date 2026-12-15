@@ -1,33 +1,15 @@
 namespace Injectra.Lifecycle.Internal;
 
-internal sealed class LifecycleDispatcher(Container container) : IDisposable
+internal sealed class LifecycleDispatcher(Container container, InjectraLifecycle lifecycle) : IDisposable
 {
 	private Container? _container = container;
 	private Dictionary<RuntimeTypeHandle, IPhase>? _phases;
 	internal bool IsStopped => _container is null;
-	internal bool HasParticipants => _phases is not null;
 
 	internal void AddPhase(RuntimeTypeHandle type, IPhase? phase)
 	{
 		if (phase is not null)
 			(_phases ??= []).Add(type, phase);
-	}
-
-	internal void ValidateAgainst(LifecycleDispatcher other)
-	{
-		if (_phases is null || other._phases is null)
-			return;
-
-		foreach (var (type, phase) in _phases)
-		{
-			if (!other._phases.TryGetValue(type, out var existing))
-				continue;
-
-			var participants = phase.Participants;
-			for (var i = 0; i < participants.Length; i++)
-				if (existing.Contains(participants[i]))
-					throw new RegistrationException($"The same participant is already attached for {Type.GetTypeFromHandle(type)}.");
-		}
 	}
 
 	internal void Initialize() => Dispatch<IInitializable, byte>(0);
@@ -47,6 +29,10 @@ internal sealed class LifecycleDispatcher(Container container) : IDisposable
 		_container.ChildBuilt = null;
 		_container.Closing = null;
 		_container = null;
+		if (_phases is not null)
+			foreach (var phase in _phases.Values)
+				phase.Detach();
 		_phases = null;
+		lifecycle.DispatcherStopped();
 	}
 }

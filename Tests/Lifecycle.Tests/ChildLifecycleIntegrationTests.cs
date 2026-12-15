@@ -100,6 +100,46 @@ public sealed class ChildLifecycleIntegrationTests
 	}
 
 	[Fact]
+	public void FailedAttachmentReleasesOnlyTheNewParticipantsAcrossPhases()
+	{
+		var existing = new EqualTick();
+		var state = new State();
+		var candidate = new Session(state);
+		var builder = new ContainerBuilder().UseLifecycle();
+		builder.RegisterInstance<IFrameTickable>(existing);
+		using var root = builder.Build();
+		Assert.Throws<RegistrationException>(() => root.CreateChild(b =>
+		{
+			b.RegisterInstance(candidate).As<IInitializable>().As<IFrameTickable>();
+			b.RegisterInstance<IFrameTickable>(existing);
+		}));
+		Assert.Throws<RegistrationException>(() => root.CreateChild(b => b.RegisterInstance<IFrameTickable>(existing)));
+
+		using var child = root.CreateChild(b => b.RegisterInstance(candidate).As<IInitializable>().As<IFrameTickable>());
+		var lifecycle = root.Resolve<InjectraLifecycle>();
+		lifecycle.Initialize();
+		lifecycle.Tick(0.1);
+		Assert.Equal(1, state.Initializations);
+		Assert.Equal(1, state.Ticks);
+		Assert.Equal(1, existing.Ticks);
+	}
+
+	[Fact]
+	public void FailedInitializationReleasesParticipantForImmediateRetry()
+	{
+		var state = new State { OnInitialize = () => throw new ApplicationException() };
+		var participant = new Session(state);
+		using var root = new ContainerBuilder().UseLifecycle().Build();
+		var lifecycle = root.Resolve<InjectraLifecycle>();
+		lifecycle.Initialize();
+		Assert.Throws<ApplicationException>(() => root.CreateChild(b => b.RegisterInstance(participant).AsImplementedInterfaces()));
+		state.OnInitialize = null;
+		using var child = root.CreateChild(b => b.RegisterInstance(participant).AsImplementedInterfaces());
+		lifecycle.Tick(0.1);
+		Assert.Equal(1, state.Ticks);
+	}
+
+	[Fact]
 	public void ChildDisposalDuringDispatchIsSynchronousAndStopsFutureTicks()
 	{
 		var state = new State();
