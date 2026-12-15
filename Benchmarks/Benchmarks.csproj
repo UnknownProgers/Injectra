@@ -7,7 +7,7 @@
 	</PropertyGroup>
 	<ItemGroup>
 		<PackageReference Include="BenchmarkDotNet" Version="0.16.0-preview.2"/>
-		<PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0"/>
+		<PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.10"/>
 		<PackageReference Include="GroveGames.DependencyInjection" Version="0.8.1"/>
 		<ProjectReference Include="../Lifecycle/Lifecycle.csproj" Condition="'$(ContainerAssembly)' == ''"/>
 		<ProjectReference Include="../Core/Core.csproj" Condition="'$(ContainerAssembly)' == ''"/>

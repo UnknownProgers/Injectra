@@ -25,7 +25,7 @@ and [Microsoft.Extensions.DependencyInjection](https://github.com/dotnet/runtime
 Injectra focuses on explicit registration, constructor injection, and predictable lifetimes with a small API. 
 The core is engine-independent C#.
 
-Currently in alpha. Targets .NET 11; building the repository requires the SDK specified in `global.json`.
+Currently in alpha. Targets .NET 10 LTS. Building the repository requires a .NET 10 SDK compatible with `global.json`.
 
 ## Features
 
