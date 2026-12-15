@@ -205,7 +205,9 @@ public sealed class ContainerTests
 	public void ResolverContractCannotBeReplaced()
 	{
 		var builder = new ContainerBuilder();
+#pragma warning disable INJ008
 		builder.RegisterInstance<IResolver>(new ContainerBuilder().Build());
+#pragma warning restore INJ008
 		Assert.Throws<RegistrationException>(() => builder.Build());
 	}
 

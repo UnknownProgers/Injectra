@@ -264,22 +264,27 @@ generator as an analyzer, as shown in [Core.Tests.csproj](Tests/Core.Tests/Core.
 
 ### Registration diagnostics
 
-The package includes a Roslyn analyzer for constructor registrations using `Register<T>(lifetime)` or `Register(typeof(...), ...)`.
-It checks known implementation types at compile time. Factory registrations, existing instances and types supplied at runtime
-are outside these checks. Runtime validation still applies.
+The package includes a Roslyn analyzer for registrations. Constructor checks apply to known implementations
+registered with `Register<T>(lifetime)` or `Register(typeof(...), ...)`. The analyzer also checks fluent calls on
+factory and instance registrations. It follows a single call chain and does not track a builder across statements.
+Runtime validation still applies.
 
 | Warning | Cause | Suggested fix |
 |---|---|---|
 | INJ001 | No public constructor | Expose a public constructor or register a factory. |
 | INJ002 | Multiple public constructors | Expose one public constructor or select one in a factory. |
 | INJ003 | Interface or abstract implementation | Register a concrete class and expose the contract with `.As<T>()`, or supply a factory. |
+| INJ005 | Invalid open generic mapping | Use an open contract with the same number and order of type parameters. |
+| INJ006 | `NonLazy()` on a transient | Remove `NonLazy()` or choose a singleton lifetime. |
+| INJ007 | Duplicate contract in one chain | Remove the repeated alias, including interfaces already exposed by `AsImplementedInterfaces()`. |
+| INJ008 | Reserved `IResolver` contract | Use the resolver supplied by the container. |
 
 **INJ004** is informational. It explains why Injectra falls back to reflection for a known local implementation.
 For example, the generator skips an implicit constructor on a partial class because another generator may replace it.
 The analyzer skips this check for open generic registrations, unresolved type parameters and types from other assemblies.
 Runtime validation still determines whether the service can be constructed.
 
-Projects with `TreatWarningsAsErrors` can fail to build on INJ001–INJ003. Configure individual rules in `.editorconfig`.
+Projects with `TreatWarningsAsErrors` can fail to build on INJ001–INJ003 and INJ005–INJ008. Configure individual rules in `.editorconfig`.
 
 ```ini
 [*.cs]

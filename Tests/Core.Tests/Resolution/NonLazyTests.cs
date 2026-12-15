@@ -147,7 +147,9 @@ public sealed class NonLazyTests
 	public void TransientAndOpenGenericAreRejectedButClosedGenericWorks()
 	{
 		var builder = new ContainerBuilder();
+#pragma warning disable INJ006
 		Assert.Throws<InvalidOperationException>(() => builder.Register<Resource>(Lifetime.Transient).NonLazy());
+#pragma warning restore INJ006
 		Assert.Throws<InvalidOperationException>(() => builder.Register(typeof(Generic<>), Lifetime.Singleton).NonLazy());
 		var closed = new ContainerBuilder();
 		closed.Register<Generic<int>>(Lifetime.Singleton).NonLazy();

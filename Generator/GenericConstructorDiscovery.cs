@@ -143,7 +143,7 @@ internal static class GenericConstructorDiscovery
 		return typeOf is null ? null : model.GetTypeInfo(typeOf.Type, cancellationToken).Type;
 	}
 
-	private static bool Matches(INamedTypeSymbol implementation, INamedTypeSymbol contract)
+	internal static bool Matches(INamedTypeSymbol implementation, INamedTypeSymbol contract)
 	{
 		if (implementation.Arity != contract.Arity || implementation.ContainingType is { IsGenericType: true })
 			return false;

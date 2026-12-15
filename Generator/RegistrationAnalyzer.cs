@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.Operations;
 namespace Injectra.Generator;
 
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
-public sealed class RegistrationAnalyzer : DiagnosticAnalyzer
+public sealed partial class RegistrationAnalyzer : DiagnosticAnalyzer
 {
 	private const string Category = "Injectra.Registration";
 
@@ -28,7 +28,8 @@ public sealed class RegistrationAnalyzer : DiagnosticAnalyzer
 		Category, DiagnosticSeverity.Info, isEnabledByDefault: true);
 
 	public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-		[MissingConstructor, MultipleConstructors, AbstractImplementation, ReflectionFallback];
+		[MissingConstructor, MultipleConstructors, AbstractImplementation, ReflectionFallback,
+			InvalidGenericContract, TransientNonLazy, DuplicateContract, ReservedResolver];
 
 	public override void Initialize(AnalysisContext context)
 	{
@@ -42,31 +43,35 @@ public sealed class RegistrationAnalyzer : DiagnosticAnalyzer
 		var call = (IInvocationOperation)context.Operation;
 		var method = call.TargetMethod;
 		var assembly = method.ContainingAssembly;
-		if (method.Name != KnownNames.RegisterMethod || assembly?.Name != KnownNames.CoreAssembly ||
+		if (method.Name is not (KnownNames.RegisterMethod or KnownNames.RegisterInstanceMethod) || assembly?.Name != KnownNames.CoreAssembly ||
 		    !SymbolEqualityComparer.Default.Equals(method.ContainingType, assembly.GetTypeByMetadataName(KnownNames.ContainerBuilder)))
 			return;
 
-		ITypeSymbol? implementation;
-		var location = call.Syntax.GetLocation();
-		if (method.IsGenericMethod)
-		{
-			if (method.Parameters.Length != 1)
-				return;
+		var implementation = RegisteredType(call);
+		var location = TypeLocation(call);
+		var constructor = method.Name == KnownNames.RegisterMethod && (!method.IsGenericMethod || method.Parameters.Length == 1);
+		if (AnalyzeChain(context, call, implementation, location) || !constructor)
+			return;
 
-			implementation = method.TypeArguments[0];
-			if (call.Syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name: GenericNameSyntax name } })
-				location = name.TypeArgumentList.Arguments[0].GetLocation();
-		}
-		else
-		{
-			var argument = call.Arguments.FirstOrDefault(item => item.Parameter?.Ordinal == 0);
-			if (argument?.Value is not ITypeOfOperation typeOf)
-				return;
+		AnalyzeConstructor(context, implementation, location);
+	}
 
-			implementation = typeOf.TypeOperand;
-			location = typeOf.Syntax.GetLocation();
-		}
+	private static ITypeSymbol? RegisteredType(IInvocationOperation call) =>
+		call.TargetMethod.IsGenericMethod ? call.TargetMethod.TypeArguments[0] : TypeOfArgument(call)?.TypeOperand;
 
+	private static ITypeOfOperation? TypeOfArgument(IInvocationOperation call) =>
+		call.Arguments.FirstOrDefault(item => item.Parameter?.Ordinal == 0)?.Value as ITypeOfOperation;
+
+	private static Location TypeLocation(IInvocationOperation call)
+	{
+		if (call.Syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name: GenericNameSyntax name } })
+			return name.TypeArgumentList.Arguments[0].GetLocation();
+
+		return TypeOfArgument(call)?.Syntax.GetLocation() ?? call.Syntax.GetLocation();
+	}
+
+	private static void AnalyzeConstructor(OperationAnalysisContext context, ITypeSymbol? implementation, Location location)
+	{
 		if (implementation is not INamedTypeSymbol type || type.TypeKind is not (TypeKind.Class or TypeKind.Interface))
 			return;
 
