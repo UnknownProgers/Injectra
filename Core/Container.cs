@@ -1,4 +1,3 @@
-using Injectra.Internal.Activation;
 using Injectra.Internal.Resolution;
 
 namespace Injectra;
@@ -12,7 +11,7 @@ public sealed partial class Container : IResolver, IDisposable
 	private List<Container>? _children;
 	private List<Binding>? _path;
 	private InstanceTracker _instances;
-	private List<Binding>? _preparing;
+	private DependencyPlanner _planner;
 	private Binding[]? _resolverBindings;
 	private Binding[] ResolverBindings => _resolverBindings ??=
 		[new Binding(typeof(IResolver), Lifetime.Singleton, this) { Owner = this, Prepared = true }];
@@ -137,7 +136,7 @@ public sealed partial class Container : IResolver, IDisposable
 		var binding = FindBinding(serviceType)
 			?? throw new ResolutionException($"Service is not registered: {FormatPath(serviceType)}.");
 		if (!binding.Prepared)
-			PrepareBinding(binding);
+			_planner.Prepare(this, binding);
 
 		if (ReferenceEquals(binding.Owner, this) && binding.Instance is { } instance)
 			return instance;
@@ -173,7 +172,7 @@ public sealed partial class Container : IResolver, IDisposable
 		for (var i = 0; i < bindings.Length; i++)
 		{
 			if (!bindings[i].Prepared)
-				PrepareBinding(bindings[i]);
+				_planner.Prepare(this, bindings[i]);
 
 			results[i] = (T)ResolveBinding(bindings[i]);
 		}
@@ -198,7 +197,7 @@ public sealed partial class Container : IResolver, IDisposable
 				binding = CloseGeneric(binding, typeof(T));
 
 			if (!binding.Prepared)
-				PrepareBinding(binding);
+				_planner.Prepare(this, binding);
 
 			results[i] = (T)ResolveBinding(binding);
 		}
@@ -213,13 +212,6 @@ public sealed partial class Container : IResolver, IDisposable
 	}
 
 	internal void EndOperation() => _activeOperations--;
-
-	internal void PrepareBindings()
-	{
-		foreach (var bindings in _bindings.Values)
-		foreach (var binding in bindings)
-			PrepareBinding(binding);
-	}
 
 	private Binding[]? FindParentBindings(Type type)
 	{
@@ -238,49 +230,6 @@ public sealed partial class Container : IResolver, IDisposable
 			return open;
 
 		return null;
-	}
-
-	private Binding CloseGeneric(Binding definition, Type contract)
-	{
-		var owner = definition.Lifetime == Lifetime.Singleton ? definition.Owner : this;
-		if (!ReferenceEquals(owner, this))
-			return owner.CloseGeneric(definition, contract);
-
-		Type implementation;
-		try
-		{
-			implementation = definition.ImplementationType.MakeGenericType(contract.GetGenericArguments());
-		}
-		catch (ArgumentException exception)
-		{
-			throw new ResolutionException($"Cannot close {definition.ImplementationType} for {contract}: {exception.Message}");
-		}
-
-		var key = (definition, implementation);
-		if (_closedGenerics is not null && _closedGenerics.TryGetValue(key, out var existing))
-			return existing;
-
-		// Expanding dependencies such as A<T> -> A<List<T>> never repeat a closed type.
-		if (_preparing?.Count >= 128)
-			throw new RegistrationException("Generic dependency expansion exceeds the maximum preparation depth of 128.");
-
-		var closed = new Binding(implementation, definition.Lifetime)
-		{
-			Owner = this,
-			Activation = ConstructorActivation.ForType(implementation)
-		};
-		// Publish first so recursive dependencies reuse the binding and cycle detection can identify it.
-		(_closedGenerics ??= []).Add(key, closed);
-		try
-		{
-			PrepareBinding(closed);
-			return closed;
-		}
-		catch
-		{
-			_closedGenerics.Remove(key);
-			throw;
-		}
 	}
 
 	private Binding? FindBinding(Type type)
@@ -327,71 +276,6 @@ public sealed partial class Container : IResolver, IDisposable
 			(_lookupCache ??= []).TryAdd(handle, bindings);
 
 		return bindings;
-	}
-
-	private Binding InheritBinding(Binding source)
-	{
-		if (_inheritedBindings is not null && _inheritedBindings.TryGetValue(source, out var existing))
-			return existing;
-
-		var inherited = new Binding(source.ImplementationType, Lifetime.Transient)
-		{
-			Owner = this,
-			Activation = source.Activation
-		};
-		// Publish before preparing so recursive dependency edges refer to the same binding.
-		(_inheritedBindings ??= []).Add(source, inherited);
-
-		try
-		{
-			PrepareBinding(inherited);
-			return inherited;
-		}
-		catch
-		{
-			_inheritedBindings.Remove(source);
-			throw;
-		}
-	}
-
-	private void PrepareBinding(Binding binding)
-	{
-		if (binding.Prepared || !ReferenceEquals(binding.Owner, this) || binding.ImplementationType.IsGenericTypeDefinition)
-			return;
-
-		if (_preparing?.Contains(binding) == true)
-			throw new RegistrationException($"Circular dependency: {PreparationPath(binding.ImplementationType)}.");
-
-		if (binding.Instance is not null)
-		{
-			binding.Prepared = true;
-			return;
-		}
-
-		(_preparing ??= []).Add(binding);
-		try
-		{
-			var types = binding.Activation.DependencyTypes;
-			var dependencies = new Binding[types.Count];
-			for (var i = 0; i < types.Count; i++)
-			{
-				var candidates = FindBindings(types[i])
-					?? throw new RegistrationException($"Service is not registered: {PreparationPath(types[i])}.");
-
-				if (candidates.Length != 1)
-					throw new RegistrationException($"Multiple registrations for {types[i]}: {PreparationPath(types[i])}.");
-
-				var dependency = candidates[0];
-				PrepareBinding(dependency);
-				dependencies[i] = dependency;
-			}
-			binding.Activation = binding.Activation.WithDependencies(dependencies);
-			binding.Prepared = true;
-		}
-		finally
-		{
-			_preparing.RemoveAt(_preparing.Count - 1);
-		}
 	}
 
 	internal object ResolveBinding(Binding binding)
@@ -504,9 +388,6 @@ public sealed partial class Container : IResolver, IDisposable
 			foreach (var child in _children)
 				child.EnsureNotResolving();
 	}
-
-	private string PreparationPath(Type type) => string.Join(" -> ",
-		_preparing!.Select(binding => binding.ImplementationType.Name).Append(type.Name));
 
 	internal string FormatPath(Type? requested = null)
 	{

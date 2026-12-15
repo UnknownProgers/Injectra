@@ -105,6 +105,32 @@ public sealed class OpenGenericTests
 	}
 
 	[Fact]
+	public void FailedInheritedGenericGraphCanBeRetriedWithoutLeavingPartialPlans()
+	{
+		var builder = new ContainerBuilder();
+		builder.Register(typeof(Service<>), Lifetime.Transient).As(typeof(IService<>));
+		builder.Register(typeof(Consumer<>), Lifetime.Transient);
+		builder.Register<UsesConsumer>(Lifetime.Transient);
+		using var root = builder.Build();
+		using var child = root.CreateChild(b =>
+		{
+			b.Register<Service<int>>(Lifetime.Transient).As<IService<int>>();
+			b.Register<Alternate<int>>(Lifetime.Transient).As<IService<int>>();
+		});
+
+		for (var i = 0; i < 2; i++)
+		{
+			var error = Assert.Throws<RegistrationException>(() => child.Resolve<UsesConsumer>());
+			Assert.Contains("Multiple registrations", error.Message);
+			Assert.DoesNotContain(child.GetDiagnostics().Registrations, entry => entry.IsSpecialization);
+		}
+
+		using var grandchild = child.CreateChild(b => b.Register<Alternate<int>>(Lifetime.Transient).As<IService<int>>());
+		Assert.IsType<Alternate<int>>(grandchild.Resolve<UsesConsumer>().Consumer.Service);
+		Assert.IsType<Service<int>>(root.Resolve<UsesConsumer>().Consumer.Service);
+	}
+
+	[Fact]
 	public void MissingClosedDependencyIsValidatedDuringBuild()
 	{
 		var builder = new ContainerBuilder();
