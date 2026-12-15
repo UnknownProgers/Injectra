@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
@@ -37,6 +39,49 @@ public sealed class ConstructorGeneratorTests
 		Assert.Contains("new global::Service(", result.Source);
 		Assert.Contains("context.Resolve<global::Clock>(0)", result.Source);
 		Assert.Equal(true, Run(result.Compilation));
+	}
+
+	[Fact]
+	public void GeneratedConstructorsAllowTheServiceAssemblyToUnload()
+	{
+		var result = Generate(
+			"""
+			using Injectra;
+			public sealed class Service;
+			public static class Entry
+			{
+				public static bool Run()
+				{
+					var builder = new ContainerBuilder();
+					builder.Register<Service>(Lifetime.Singleton);
+					using var container = builder.Build();
+					return container.Resolve<Service>() is not null;
+				}
+			}
+			""");
+		Assert.Contains("new global::Service()", result.Source);
+		var reference = RunAndUnload(result.Compilation);
+		for (var i = 0; i < 10 && reference.IsAlive; i++)
+		{
+			GC.Collect();
+			GC.WaitForPendingFinalizers();
+		}
+		Assert.False(reference.IsAlive);
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static WeakReference RunAndUnload(Compilation compilation)
+	{
+		using var stream = new MemoryStream();
+		var result = compilation.Emit(stream);
+		Assert.True(result.Success, string.Join("\n", result.Diagnostics));
+		stream.Position = 0;
+		var context = new AssemblyLoadContext(null, isCollectible: true);
+		var assembly = context.LoadFromStream(stream);
+		Assert.Equal(true, assembly.GetType("Entry")!.GetMethod("Run")!.Invoke(null, null));
+		var reference = new WeakReference(context);
+		context.Unload();
+		return reference;
 	}
 
 	[Theory]

@@ -6,6 +6,19 @@ namespace Injectra.Core.Tests.Resolution;
 public sealed class GeneratedActivationTests
 {
 	[Fact]
+	public void DuplicateRegistrationKeepsTheFirstFactoryWhileTheTypeIsAlive()
+	{
+		GeneratedConstructors.Register(typeof(DuplicateService), [], static _ => new DuplicateService(1));
+		GeneratedConstructors.Register(typeof(DuplicateService), [], static _ => new DuplicateService(2));
+		GC.Collect();
+
+		var builder = new ContainerBuilder();
+		builder.Register<DuplicateService>(Lifetime.Transient);
+		using var container = builder.Build();
+		Assert.Equal(1, container.Resolve<DuplicateService>().Value);
+	}
+
+	[Fact]
 	public void GeneratedTransientUsesChildOverridesAndDoesNotCaptureTheRoot()
 	{
 		var dependencyTypes = new[] { typeof(IClock) };
@@ -132,6 +145,7 @@ public sealed class GeneratedActivationTests
 		Assert.Equal(2, calls);
 	}
 
+	private sealed record DuplicateService(int Value);
 	private sealed class FactoryOverride;
 
 	private sealed class LifetimeConsumer(IClock clock)

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using Injectra.Internal.Activation;
 
 namespace Injectra.Generation;
@@ -8,7 +9,8 @@ namespace Injectra.Generation;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class GeneratedConstructors
 {
-	private static readonly Dictionary<Type, IActivation> Constructors = [];
+	// A factory can reference its own service assembly. Keep it only while the type is reachable.
+	private static readonly ConditionalWeakTable<Type, IActivation> Constructors = new();
 
 	/// <summary>Registers a generated constructor. A duplicate implementation keeps its existing descriptor.</summary>
 	/// <param name="implementationType">The closed implementation type.</param>
@@ -23,5 +25,6 @@ public static class GeneratedConstructors
 		Constructors.TryAdd(implementationType, new GeneratedActivation(dependencyTypes.ToArray(), factory, []));
 	}
 
-	internal static IActivation? Find(Type implementationType) => Constructors.GetValueOrDefault(implementationType);
+	internal static IActivation? Find(Type implementationType) =>
+		Constructors.TryGetValue(implementationType, out var activation) ? activation : null;
 }
