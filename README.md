@@ -299,6 +299,9 @@ Constructed singleton services implementing `IDisposable` are disposed automatic
 registration. Container-owned disposables are released in reverse acquisition order, after children. Transient cleanup belongs to the
 caller.
 
+Injectra only calls `IDisposable.Dispose()`. It does not call `IAsyncDisposable.DisposeAsync()`.
+If a service requires asynchronous shutdown, await it in application code before disposing its container.
+
 ### Open generics
 
 ```csharp
@@ -493,8 +496,10 @@ Transient instances are not tracked; their registrations remain marked as regist
 Factory dependencies are opaque. Open generic definitions are deferred; already cached closed specializations retain their own entries within the generic group.
 Repeated dependency references are marked instead of expanded indefinitely.
 
-Capture uses the same single-threaded model as the container. Container IDs belong to one capture's hierarchy;
-they are diagnostic labels, not persistent identities. Capturing a child returns its subtree; dependency sources may reference ancestors outside it.
+Capture uses the same single-threaded model as the container. Each root starts at ID 1. Its descendants receive increasing IDs
+in creation order. IDs stay stable across snapshots and are never reused within that hierarchy, even after disposal.
+Gaps are possible. Compare IDs only within the same root's lifetime.
+Capturing a child returns its subtree with the same IDs. Dependency sources may reference ancestors outside it.
 
 ## Performance
 

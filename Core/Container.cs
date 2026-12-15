@@ -39,6 +39,8 @@ public sealed partial class Container : IResolver, IDisposable
 		Name = name;
 		_bindings = bindings;
 		_parent = parent;
+		_diagnosticIds = parent?._diagnosticIds ?? new DiagnosticIdSequence();
+		_diagnosticId = _diagnosticIds.Next();
 	}
 
 	/// <summary>Builds a child container with optional local registrations and inherited parent contracts.</summary>

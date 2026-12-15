@@ -6,41 +6,33 @@ namespace Injectra;
 
 public sealed partial class Container
 {
+	private readonly DiagnosticIdSequence _diagnosticIds;
+	private readonly int _diagnosticId;
+
+	private sealed class DiagnosticIdSequence
+	{
+		private int _last;
+
+		internal int Next() => checked(++_last);
+	}
+
 	/// <summary>Captures this container and its live descendants without creating services or changing resolution caches.</summary>
 	/// <returns>A detached snapshot, sorted created-first within each container, with no service-instance references.</returns>
 	/// <exception cref="ObjectDisposedException">This container has been disposed.</exception>
 	/// <remarks>
-	/// Main-thread use only, like resolution. IDs are local to this capture's hierarchy and may change between captures.
+	/// Main-thread use only, like resolution. IDs are stable across captures within the same root hierarchy.
 	/// Inherited registrations are referenced through dependency sources rather than copied into child registration lists.
 	/// Factory dependencies are unknown. Open generic definitions are not closed for inspection.
 	/// </remarks>
 	public ContainerSnapshot GetDiagnostics()
 	{
 		ThrowIfDisposed();
-		return new DiagnosticCapture(this).Capture(this);
+		return new DiagnosticCapture().Capture(this);
 	}
 
 	private sealed class DiagnosticCapture
 	{
-		private readonly Dictionary<Container, int> _ids = [];
 		private Dictionary<Binding, List<Type>>? _definitionContracts;
-
-		internal DiagnosticCapture(Container container)
-		{
-			while (container._parent is not null)
-				container = container._parent;
-			AssignIds(container);
-		}
-
-		private void AssignIds(Container container)
-		{
-			_ids.Add(container, _ids.Count + 1);
-			if (container._children is null)
-				return;
-
-			foreach (var child in container._children)
-				AssignIds(child);
-		}
 
 		internal ContainerSnapshot Capture(Container container)
 		{
@@ -60,7 +52,7 @@ public sealed partial class Container
 
 			var sorted = registrations.OrderByDescending(entry => entry.IsCreated)
 				.ThenBy(entry => entry.ImplementationType.FullName, StringComparer.Ordinal).ToArray();
-			return new ContainerSnapshot(_ids[container], container._parent is null ? null : _ids[container._parent],
+			return new ContainerSnapshot(container._diagnosticId, container._parent?._diagnosticId,
 				Array.AsReadOnly(sorted), Array.AsReadOnly(container.Children.Select(Capture).ToArray())) { Name = container.Name };
 		}
 
@@ -89,8 +81,8 @@ public sealed partial class Container
 			var visited = new HashSet<(Binding, Container)> { (binding, context) };
 			return new RegistrationSnapshot(binding.ImplementationType,
 				Array.AsReadOnly(aliases.OrderBy(type => type.FullName, StringComparer.Ordinal).ToArray()),
-				binding.Lifetime, kind, binding.Instance is not null, ownership, owner is null ? null : _ids[owner],
-				_ids[declaring], specialization, Array.AsReadOnly(overrides), CaptureDependencies(binding, context, visited));
+				binding.Lifetime, kind, binding.Instance is not null, ownership, owner?._diagnosticId,
+				declaring._diagnosticId, specialization, Array.AsReadOnly(overrides), CaptureDependencies(binding, context, visited));
 		}
 
 		private IReadOnlyList<DependencySnapshot> CaptureDependencies(Binding binding, Container context, HashSet<(Binding, Container)> visited)
@@ -104,7 +96,7 @@ public sealed partial class Container
 				var (source, candidates) = InspectContract(context, type);
 				if (candidates is null || candidates.Length != 1)
 				{
-					dependencies.Add(new DependencySnapshot(type, null, source is null ? null : _ids[source], null,
+					dependencies.Add(new DependencySnapshot(type, null, source?._diagnosticId, null,
 						false, candidates is { Length: > 1 }, Array.Empty<DependencySnapshot>()));
 					continue;
 				}
@@ -113,7 +105,8 @@ public sealed partial class Container
 				var nextContext = dependency.Lifetime == Lifetime.Singleton ? dependency.Owner : context;
 				var repeated = !visited.Add((dependency, nextContext));
 				var nested = repeated ? Array.Empty<DependencySnapshot>() : CaptureDependencies(dependency, nextContext, visited);
-				dependencies.Add(new DependencySnapshot(type, dependency.ImplementationType, _ids[source!], CreationKind(dependency), repeated, false, nested));
+				dependencies.Add(new DependencySnapshot(type, dependency.ImplementationType, source!._diagnosticId,
+					CreationKind(dependency), repeated, false, nested));
 			}
 			return dependencies.AsReadOnly();
 		}

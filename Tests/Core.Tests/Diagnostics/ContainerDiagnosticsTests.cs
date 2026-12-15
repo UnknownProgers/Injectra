@@ -26,6 +26,44 @@ public sealed class ContainerDiagnosticsTests
 	}
 
 	[Fact]
+	public void RemovingSiblingPreservesContainerAndDependencyIdsAcrossCaptures()
+	{
+		using var root = new ContainerBuilder().Build();
+		var menu = root.CreateChild();
+		using var world = root.CreateChild(local => local.Register<Clock>(Lifetime.Singleton).As<IClock>());
+		using var level = world.CreateChild(local => local.Register<Worker>(Lifetime.Transient));
+		var before = root.GetDiagnostics();
+		var worldId = before.Children[1].Id;
+		var levelId = Assert.Single(before.Children[1].Children).Id;
+
+		menu.Dispose();
+		var after = Assert.Single(root.GetDiagnostics().Children);
+		Assert.Equal(worldId, after.Id);
+		Assert.Equal(worldId, Assert.Single(after.Registrations).OwnerContainerId);
+		Assert.Equal(levelId, Assert.Single(after.Children).Id);
+
+		var subtree = level.GetDiagnostics();
+		Assert.Equal(levelId, subtree.Id);
+		Assert.Equal(worldId, subtree.ParentId);
+		Assert.Equal(worldId, Assert.Single(Assert.Single(subtree.Registrations).Dependencies).DeclaringContainerId);
+	}
+
+	[Fact]
+	public void IdsFollowCreationOrderAcrossBranchesAndAreNeverReused()
+	{
+		using var root = new ContainerBuilder().Build();
+		using var first = root.CreateChild();
+		using var second = root.CreateChild();
+		var nested = first.CreateChild();
+		var previous = nested.GetDiagnostics().Id;
+		Assert.True(previous > second.GetDiagnostics().Id);
+
+		nested.Dispose();
+		using var replacement = second.CreateChild();
+		Assert.True(replacement.GetDiagnostics().Id > previous);
+	}
+
+	[Fact]
 	public void NamedChildSupportsRegistrationAndPreparation()
 	{
 		using var root = new ContainerBuilder().Build();

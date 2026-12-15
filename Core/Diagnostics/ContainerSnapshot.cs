@@ -1,7 +1,7 @@
 namespace Injectra.Diagnostics;
 
 /// <summary>A detached, point-in-time description of a container subtree. Does not retain service instances.</summary>
-/// <param name="Id">Container identifier, unique within this capture's hierarchy.</param>
+/// <param name="Id">Container identifier, stable and never reused within the same root hierarchy.</param>
 /// <param name="ParentId">Parent identifier, or null for a root container.</param>
 /// <param name="Registrations">Local registrations and cached generic specializations, sorted created-first, then by type name.</param>
 /// <param name="Children">Live child containers, in creation order.</param>
