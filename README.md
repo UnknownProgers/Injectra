@@ -176,6 +176,10 @@ var player = container.Resolve<Player>();
 
 ### Child containers
 
+Use one root container per application. Create all other containers through `CreateChild()`.
+If child validation fails, call `CreateChild()` again with the corrected registrations.
+Only the root builder supports retrying `Build()` directly.
+
 Use a child for a level, match, or another independently configured lifetime. Disposing the parent also disposes its children.
 
 ```csharp
@@ -200,6 +204,13 @@ Inherited transients use the requesting child's dependencies. Parent singletons 
 rebuild a parent singleton. A singleton registered in the child lives with that child.
 
 ### Existing instances and disposal
+
+Keep each instance within a single ancestor–descendant chain. Never register the same object in separate branches
+or independent roots, including through factories. To share a service across branches, register it once in their
+common ancestor and let children inherit it. Injectra does not check for duplicate ownership across branches or roots.
+
+Give each instance a single owner. For an existing object, use `RegisterInstance` instead of returning it from a lazy
+singleton factory. The factory result becomes known to the container only on first resolution.
 
 An existing instance remains externally owned by default:
 

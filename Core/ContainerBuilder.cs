@@ -4,13 +4,12 @@ using Injectra.Internal.Resolution;
 namespace Injectra;
 
 /// <summary>Collects registrations and builds a container once.</summary>
-/// <remarks>This builder is not thread-safe. Validation failures can be corrected and retried; eager activation failures consume the builder.</remarks>
+/// <remarks>This builder is not thread-safe. Only root builders can retry after validation fails.</remarks>
 public sealed class ContainerBuilder
 {
 	private readonly List<RegistrationBuilder> _registrations = [];
 	private bool _built;
 	private readonly Container? _parent;
-	private bool _configuringChild;
 
 	private readonly string? _name;
 
@@ -25,14 +24,9 @@ public sealed class ContainerBuilder
 	{
 		_name = name;
 		_parent = parent;
-		_configuringChild = true;
 	}
 
-	internal Container BuildChild(Action<Container>? prepare = null)
-	{
-		_configuringChild = false;
-		return BuildCore(prepare);
-	}
+	internal Container BuildChild(Action<Container>? prepare = null) => BuildCore(prepare);
 
 	/// <summary>Registers a type for constructor-based creation.</summary>
 	/// <typeparam name="T">The implementation type to register.</typeparam>
@@ -80,47 +74,51 @@ public sealed class ContainerBuilder
 
 	/// <summary>Validates registrations, prepares dependencies, and creates explicitly NonLazy singletons.</summary>
 	/// <returns>A container with fixed registrations and prepared constructor dependencies.</returns>
-	/// <exception cref="InvalidOperationException">This builder has already built successfully, or Build is called inside a CreateChild configuration callback.</exception>
+	/// <exception cref="InvalidOperationException">The builder has completed or belongs to CreateChild.</exception>
 	/// <exception cref="RegistrationException">
 	/// A concrete contract is registered more than once; a registration replaces the reserved <see cref="IResolver"/> contract;
 	/// a constructor-based implementation is not concrete or does not have exactly one public constructor;
 	/// the constructor dependency graph contains a missing or ambiguous dependency or a cycle; or an ancestor instance is transferred to a child.
 	/// </exception>
-	/// <exception cref="ObjectDisposedException">The parent container has been disposed.</exception>
 	/// <exception cref="ResolutionException">Eager creation encounters a dynamic dependency cycle or a factory returns null.</exception>
 	/// <exception cref="AggregateException">Eager creation fails and disposal of the failed container also fails.</exception>
 	/// <remarks>
 	/// Local constructor graphs and their dependencies are prepared before eager creation.
 	/// Other inherited transient graphs are prepared when requested.
-	/// The builder is cleared and locked before eager creation starts. Validation failures can be retried;
-	/// eager activation failures consume the builder and dispose the failed container.
+	/// Root builders can retry validation failures. To retry a failed child, call CreateChild again.
+	/// Eager activation failures consume the builder and dispose the failed container.
 	/// User constructor and factory exceptions propagate unchanged unless cleanup also fails.
 	/// Existing instances remain externally owned unless OwnedByContainer is selected.
 	/// </remarks>
-	public Container Build() => BuildCore(null);
+	public Container Build() => BuildRoot(null);
 
 	/// <summary>Builds a container and prepares it before its children can join lifecycle dispatch.</summary>
 	/// <param name="prepare">Called after eager creation, with the built container available for resolution.</param>
 	/// <returns>The prepared container.</returns>
 	/// <exception cref="ArgumentNullException">The preparation callback is null.</exception>
-	/// <exception cref="InvalidOperationException">The builder has completed or is inside child configuration.</exception>
+	/// <exception cref="InvalidOperationException">The builder has completed or belongs to CreateChild.</exception>
 	/// <exception cref="RegistrationException">Registrations or constructor dependencies are invalid.</exception>
 	/// <exception cref="ResolutionException">Eager creation or preparation encounters a resolution error.</exception>
-	/// <exception cref="ObjectDisposedException">The parent or prepared container has been disposed.</exception>
+	/// <exception cref="ObjectDisposedException">The prepared container has been disposed.</exception>
 	/// <exception cref="AggregateException">Preparation or activation fails and cleanup also fails.</exception>
 	/// <remarks>Callback exceptions propagate. Failure disposes the container. Initialize remains an explicit operation after Build returns.</remarks>
 	public Container Build(Action<Container> prepare)
 	{
 		ArgumentNullException.ThrowIfNull(prepare);
+		return BuildRoot(prepare);
+	}
+
+	private Container BuildRoot(Action<Container>? prepare)
+	{
+		if (_parent is not null)
+			throw new InvalidOperationException("Only CreateChild can build a child container.");
+
 		return BuildCore(prepare);
 	}
 
 	private Container BuildCore(Action<Container>? prepare)
 	{
 		EnsureMutable();
-		if (_configuringChild)
-			throw new InvalidOperationException("CreateChild builds the child after configuration.");
-
 		_parent?.ThrowIfDisposed();
 		var registrations = _registrations.Select(draft => draft.Snapshot()).ToArray();
 		var bindings = new Dictionary<RuntimeTypeHandle, Binding[]>();

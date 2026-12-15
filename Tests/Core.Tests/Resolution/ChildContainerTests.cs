@@ -131,6 +131,23 @@ public sealed class ChildContainerTests
 	}
 
 	[Fact]
+	public void FailedChildValidationDoesNotAllowDirectBuild()
+	{
+		using var root = new ContainerBuilder().Build();
+		ContainerBuilder captured = null!;
+		Assert.Throws<RegistrationException>(() => root.CreateChild(builder =>
+		{
+			captured = builder;
+			builder.Register<Consumer>(Lifetime.Singleton);
+		}));
+
+		captured.Register<Service>(Lifetime.Singleton).As<IService>();
+		Assert.Throws<InvalidOperationException>(() => captured.Build());
+		Assert.Throws<InvalidOperationException>(() => captured.Build(_ => { }));
+		Assert.Empty(root.GetDiagnostics().Children);
+	}
+
+	[Fact]
 	public void CallbackCannotAttachAChildAfterDisposingTheParent()
 	{
 		var root = new ContainerBuilder().Build();
