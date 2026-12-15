@@ -262,6 +262,25 @@ it. Open generic inference is supported for discoverable closed types. Types the
 No separate registration syntax is needed. When referencing projects directly, reference Core and optionally Lifecycle, and add the
 generator as an analyzer, as shown in [Core.Tests.csproj](Tests/Core.Tests/Core.Tests.csproj).
 
+### Registration diagnostics
+
+The package includes a Roslyn analyzer for constructor registrations using `Register<T>(lifetime)` or `Register(typeof(...), ...)`.
+It checks known implementation types at compile time. Factory registrations, existing instances and types supplied at runtime
+are outside these checks. Runtime validation still applies.
+
+| Warning | Cause | Suggested fix |
+|---|---|---|
+| INJ001 | No public constructor | Expose a public constructor or register a factory. |
+| INJ002 | Multiple public constructors | Expose one public constructor or select one in a factory. |
+| INJ003 | Interface or abstract implementation | Register a concrete class and expose the contract with `.As<T>()`, or supply a factory. |
+
+Projects with `TreatWarningsAsErrors` can fail to build on these warnings. Configure individual rules in `.editorconfig`.
+
+```ini
+[*.cs]
+dotnet_diagnostic.INJ002.severity = suggestion
+```
+
 ## Lifecycle integration
 
 Use the `Injectra.Lifecycle` namespace from the same `Injectra` package to enable lifecycle dispatch for a root container. Register custom

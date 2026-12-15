@@ -9,7 +9,7 @@ namespace Injectra.Generator.Tests;
 
 public sealed class ConstructorGeneratorTests
 {
-	private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+	internal static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
 		.Split(Path.PathSeparator)
 		.Append(typeof(Container).Assembly.Location)
 		.Distinct(StringComparer.Ordinal)

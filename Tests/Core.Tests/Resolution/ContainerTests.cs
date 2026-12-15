@@ -166,10 +166,14 @@ public sealed class ContainerTests
 	public void InvalidConstructorsAndAbstractTypesAreRejected()
 	{
 		var builder = new ContainerBuilder();
+#pragma warning disable INJ002
 		builder.Register<Ambiguous>(Lifetime.Transient);
+#pragma warning restore INJ002
 		Assert.Throws<RegistrationException>(() => builder.Build());
 		builder = new ContainerBuilder();
+#pragma warning disable INJ003
 		builder.Register<IWeapon>(Lifetime.Singleton);
+#pragma warning restore INJ003
 		Assert.Throws<RegistrationException>(() => builder.Build());
 	}
 
